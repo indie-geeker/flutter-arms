@@ -1,3 +1,4 @@
+import 'package:flutter_arms/app/env_validation.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -48,8 +49,9 @@ class AppEnv {
         return AppEnv(
           flavor: AppFlavor.dev,
           appName: envAppName.isNotEmpty ? envAppName : 'Flutter Arms Dev',
-          baseUrl:
-              envBaseUrl.isNotEmpty ? envBaseUrl : 'https://example.dev.api',
+          baseUrl: envBaseUrl.isNotEmpty
+              ? envBaseUrl
+              : 'https://example.dev.api',
           enableLog: !hasEnableLog || envEnableLog,
           // dev 默认开启 mock，无需后端即可演示登录与反馈中心。
           useMockApi: !hasUseMockApi || envUseMockApi,
@@ -58,14 +60,23 @@ class AppEnv {
         return AppEnv(
           flavor: AppFlavor.prod,
           appName: envAppName.isNotEmpty ? envAppName : 'Flutter Arms',
-          baseUrl:
-              envBaseUrl.isNotEmpty ? envBaseUrl : 'https://example.prod.api',
+          baseUrl: envBaseUrl.isNotEmpty
+              ? envBaseUrl
+              : 'https://example.prod.api',
           enableLog: hasEnableLog && envEnableLog,
           // prod 强制走真实后端；即便 --dart-define 打开也一律拒绝。
           useMockApi: false,
         );
     }
   }
+
+  /// Reject unusable production endpoints before opening storage or making requests.
+  void validate({String? nativeFlavor}) => validateApiEnvironment(
+    baseUrl: baseUrl,
+    production: flavor == AppFlavor.prod,
+    useMockApi: useMockApi,
+    nativeFlavor: nativeFlavor,
+  );
 
   /// 当前 flavor。
   final AppFlavor flavor;

@@ -1,17 +1,31 @@
 import 'package:flutter_arms/core/storage/kv_storage.dart';
-import 'package:flutter_arms/core/storage/storage_initializer.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Hive 存储初始化器。
-final class HiveStorageInitializer implements StorageInitializer {
-  /// 构造函数。
-  const HiveStorageInitializer();
+/// Owns a single in-flight initialization and releases it on retry/disposal.
+final class HiveStorageInitializer {
+  HiveStorageInitializer({this.path, this.secureStorage = protectedKeyStorage});
+  final String? path;
+  final FlutterSecureStorage secureStorage;
+  Future<HiveKvStorage>? _pending;
 
-  @override
-  String get adapterName => 'hive';
+  Future<HiveKvStorage> initialize() => _pending ??= _open();
 
-  @override
-  Future<KvStorage> initialize() async {
-    await HiveKvStorage.ensureInitialized();
-    return HiveKvStorage.instance;
+  Future<HiveKvStorage> _open() async {
+    try {
+      return await HiveKvStorage.open(path: path, secureStorage: secureStorage);
+    } on Object {
+      _pending = null;
+      rethrow;
+    }
+  }
+
+  Future<void> close() async {
+    final pending = _pending;
+    if (pending == null) return;
+    try {
+      await (await pending).close();
+    } finally {
+      _pending = null;
+    }
   }
 }

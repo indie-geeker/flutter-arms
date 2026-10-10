@@ -4,19 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_arms/core/error/failure.dart';
 import 'package:flutter_arms/core/error/failure_code.dart';
 import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/feedback/application/feedback_usecases.dart';
+import 'package:flutter_arms/features/feedback/application/feedback_providers.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_draft.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_ticket.dart';
-import 'package:flutter_arms/features/feedback/domain/usecases/get_feedback_ticket_usecase.dart';
+import 'package:flutter_arms/features/feedback/domain/repositories/feedback_repository.dart';
 import 'package:flutter_arms/features/feedback/presentation/pages/feedback_detail_page.dart';
 import 'package:flutter_arms/i18n/strings.g.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-
-class _MockGetFeedbackTicketUseCase extends Mock
-    implements GetFeedbackTicketUseCase {}
 
 FeedbackTicket _ticket() => FeedbackTicket(
   id: 'ticket-1',
@@ -27,12 +24,14 @@ FeedbackTicket _ticket() => FeedbackTicket(
   reply: 'We are investigating this issue.',
 );
 
+class _MockFeedbackRepository extends Mock implements FeedbackRepository {}
+
 void main() {
-  late _MockGetFeedbackTicketUseCase getTicket;
+  late _MockFeedbackRepository repository;
 
   setUp(() {
+    repository = _MockFeedbackRepository();
     LocaleSettings.setLocaleSync(AppLocale.en);
-    getTicket = _MockGetFeedbackTicketUseCase();
   });
 
   Future<void> pumpPage(WidgetTester tester) async {
@@ -40,7 +39,7 @@ void main() {
       TranslationProvider(
         child: ProviderScope(
           overrides: [
-            getFeedbackTicketUseCaseProvider.overrideWithValue(getTicket),
+            feedbackRepositoryProvider.overrideWithValue(repository),
           ],
           child: MaterialApp(
             locale: AppLocale.en.flutterLocale,
@@ -56,7 +55,9 @@ void main() {
 
   testWidgets('loads and renders localized ticket details', (tester) async {
     final completer = Completer<Result<FeedbackTicket>>();
-    when(() => getTicket('ticket-1')).thenAnswer((_) => completer.future);
+    when(
+      () => repository.getTicket('ticket-1'),
+    ).thenAnswer((_) => completer.future);
     final ticket = _ticket();
 
     await pumpPage(tester);
@@ -105,7 +106,7 @@ void main() {
       createdAt: DateTime.utc(2026, 7, 16, 12),
     );
     when(
-      () => getTicket('ticket-1'),
+      () => repository.getTicket('ticket-1'),
     ).thenAnswer((_) async => Result<FeedbackTicket>.success(ticket));
 
     await pumpPage(tester);
@@ -121,7 +122,7 @@ void main() {
   testWidgets('shows an error with retry recovery', (tester) async {
     const failure = Failure(code: FailureCode.network);
     when(
-      () => getTicket('ticket-1'),
+      () => repository.getTicket('ticket-1'),
     ).thenAnswer(
       (_) async => const Result<FeedbackTicket>.failure(failure),
     );
@@ -133,12 +134,12 @@ void main() {
 
     final ticket = _ticket();
     when(
-      () => getTicket('ticket-1'),
+      () => repository.getTicket('ticket-1'),
     ).thenAnswer((_) async => Result<FeedbackTicket>.success(ticket));
     await tester.tap(find.byKey(const Key('feedbackDetailRetryButton')));
     await tester.pumpAndSettle();
 
     expect(find.text(ticket.message), findsOneWidget);
-    verify(() => getTicket('ticket-1')).called(2);
+    verify(() => repository.getTicket('ticket-1')).called(2);
   });
 }

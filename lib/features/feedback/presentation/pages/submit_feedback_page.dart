@@ -72,12 +72,11 @@ class _SubmitFeedbackPageState extends ConsumerState<SubmitFeedbackPage> {
                           _FeedbackCategorySelector(
                             selected: state.category,
                             enabled: !state.isSubmitting,
-                            onSelected:
-                                ref
-                                    .read(
-                                      submitFeedbackViewModelProvider.notifier,
-                                    )
-                                    .setCategory,
+                            onSelected: ref
+                                .read(
+                                  submitFeedbackViewModelProvider.notifier,
+                                )
+                                .setCategory,
                           ),
                         ],
                       ),
@@ -105,8 +104,12 @@ class _SubmitFeedbackPageState extends ConsumerState<SubmitFeedbackPage> {
                               hintText: strings.messageHelper,
                               alignLabelWithHint: true,
                               filled: true,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(14),
+                              border: const ShapedInputBorder(
+                                shape: RoundedSuperellipseBorder(
+                                  borderRadius: BorderRadius.all(
+                                    Radius.circular(14),
+                                  ),
+                                ),
                               ),
                             ),
                             validator: (value) {
@@ -115,12 +118,18 @@ class _SubmitFeedbackPageState extends ConsumerState<SubmitFeedbackPage> {
                               }
                               return null;
                             },
-                            onChanged:
-                                ref
-                                    .read(
-                                      submitFeedbackViewModelProvider.notifier,
-                                    )
-                                    .setMessage,
+                            onChanged: (value) {
+                              ref
+                                  .read(
+                                    submitFeedbackViewModelProvider.notifier,
+                                  )
+                                  .setMessage(value);
+                              if (value.trim().isNotEmpty) {
+                                // Flutter 3.44 clears stale errors without
+                                // resetting the user's draft or selection.
+                                _formKey.currentState?.clearError();
+                              }
+                            },
                           ),
                           const SizedBox(height: 8),
                           Align(
@@ -132,14 +141,14 @@ class _SubmitFeedbackPageState extends ConsumerState<SubmitFeedbackPage> {
                                   key: const Key('feedbackMessageCount'),
                                   child: Text(
                                     '${value.text.runes.length}',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.labelMedium?.copyWith(
-                                      color:
-                                          Theme.of(
+                                    style:
+                                        Theme.of(
+                                          context,
+                                        ).textTheme.labelMedium?.copyWith(
+                                          color: Theme.of(
                                             context,
                                           ).colorScheme.onSurfaceVariant,
-                                    ),
+                                        ),
                                   ),
                                 );
                               },
@@ -267,8 +276,9 @@ class _CategoryChoice extends StatelessWidget {
       enabled: enabled,
       label: label,
       child: Material(
-        color:
-            selected ? colors.primaryContainer : colors.surfaceContainerLowest,
+        color: selected
+            ? colors.primaryContainer
+            : colors.surfaceContainerLowest,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
           side: BorderSide(
@@ -314,15 +324,15 @@ class _CategoryChoice extends StatelessWidget {
                           maxLines: 2,
                           textAlign: TextAlign.center,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(
-                            context,
-                          ).textTheme.labelMedium?.copyWith(
-                            color:
-                                enabled
+                          style:
+                              Theme.of(
+                                context,
+                              ).textTheme.labelMedium?.copyWith(
+                                color: enabled
                                     ? colors.onSurface
                                     : colors.onSurface.withValues(alpha: 0.38),
-                            fontWeight: FontWeight.w700,
-                          ),
+                                fontWeight: FontWeight.w700,
+                              ),
                         ),
                       ],
                     ),
@@ -386,15 +396,14 @@ class _SubmitBar extends StatelessWidget {
                     minimumSize: const Size.fromHeight(52),
                   ),
                   onPressed: isSubmitting ? null : onSubmit,
-                  icon:
-                      isSubmitting
-                          ? const SizedBox.square(
-                            dimension: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                            ),
-                          )
-                          : const Icon(Icons.send_outlined),
+                  icon: isSubmitting
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : const Icon(Icons.send_outlined),
                   label: Text(strings.submitButton),
                 ),
               ),

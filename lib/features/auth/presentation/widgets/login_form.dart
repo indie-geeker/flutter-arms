@@ -18,7 +18,7 @@ class LoginForm extends ConsumerWidget {
 
     ref.listen(loginViewModelProvider, (previous, next) {
       final failure = next.error;
-      if (failure != null) {
+      if (failure != null && failure != previous?.error) {
         AppDialog.showError(context.failureMessage(failure));
       }
     });

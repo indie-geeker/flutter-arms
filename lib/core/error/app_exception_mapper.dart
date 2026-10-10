@@ -14,6 +14,7 @@ class AppExceptionMapper {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
+      case DioExceptionType.transformTimeout:
         return TimeoutException(cause: e, stackTrace: stack);
       case DioExceptionType.badResponse:
         if (e.response?.statusCode == 401) {

@@ -3,6 +3,7 @@ import 'package:flutter_arms/app/app_env.dart';
 import 'package:flutter_arms/app/app_router.dart';
 import 'package:flutter_arms/core/theme/app_theme.dart';
 import 'package:flutter_arms/core/theme/theme_notifier.dart';
+import 'package:flutter_arms/features/auth/application/auth_session.dart';
 import 'package:flutter_arms/i18n/strings.g.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +31,7 @@ class _AppState extends ConsumerState<App> {
 
   @override
   void dispose() {
+    _router.dispose();
     _router.authListenable.dispose();
     _overlayIntegration.dispose();
     super.dispose();
@@ -56,10 +58,45 @@ class _AppState extends ConsumerState<App> {
               reevaluateListenable: _router.authListenable,
               navigatorObservers: () => [_overlayIntegration.observer],
             ),
-            builder: _overlayIntegration.builder,
+            builder: (context, child) => _SessionRecoveryNotice(
+              child: _overlayIntegration.builder(context, child),
+            ),
           );
         },
       ),
+    );
+  }
+}
+
+class _SessionRecoveryNotice extends ConsumerWidget {
+  const _SessionRecoveryNotice({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(authSessionProvider);
+    return Column(
+      children: [
+        Expanded(child: child),
+        if (session.error != null)
+          MaterialBanner(
+            content: Text(context.t.auth.sessionRecovery),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  try {
+                    await ref
+                        .read(authSessionProvider.notifier)
+                        .clear(expectedRevision: session.revision);
+                  } on Object {
+                    // The session state retains the failure and offers another retry.
+                  }
+                },
+                child: Text(context.t.common.retry),
+              ),
+            ],
+          ),
+      ],
     );
   }
 }

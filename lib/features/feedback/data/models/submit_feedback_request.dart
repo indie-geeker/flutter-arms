@@ -24,4 +24,8 @@ abstract class SubmitFeedbackRequest with _$SubmitFeedbackRequest {
   /// JSON 反序列化。
   factory SubmitFeedbackRequest.fromJson(Map<String, dynamic> json) =>
       _$SubmitFeedbackRequestFromJson(json);
+
+  /// JSON 序列化。
+  @override
+  Map<String, dynamic> toJson();
 }

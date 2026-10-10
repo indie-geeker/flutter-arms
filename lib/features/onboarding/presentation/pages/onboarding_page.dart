@@ -42,6 +42,10 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   }
 
   Future<void> _goToNextPage(int currentIndex) async {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pageController.jumpToPage(currentIndex + 1);
+      return;
+    }
     await _pageController.animateToPage(
       currentIndex + 1,
       duration: const Duration(milliseconds: 260),
@@ -59,64 +63,69 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
 
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: _completeAndNavigate,
-                  child: Text(t.onboarding.skip),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Expanded(
-                child: PageView.builder(
-                  controller: _pageController,
-                  onPageChanged: notifier.setPage,
-                  itemCount: slides.length,
-                  itemBuilder: (context, index) {
-                    return _OnboardingSlideView(
-                      slide: slides[index],
-                      index: index + 1,
-                      total: slides.length,
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: List<Widget>.generate(slides.length, (index) {
-                  final selected = index == state.pageIndex;
-                  return AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    width: selected ? 20 : 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color:
-                          selected
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _completeAndNavigate,
+                      child: Text(t.onboarding.skip),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Expanded(
+                    child: PageView.builder(
+                      controller: _pageController,
+                      onPageChanged: notifier.setPage,
+                      itemCount: slides.length,
+                      itemBuilder: (context, index) {
+                        return _OnboardingSlideView(
+                          slide: slides[index],
+                          index: index + 1,
+                          total: slides.length,
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: List<Widget>.generate(slides.length, (index) {
+                      final selected = index == state.pageIndex;
+                      return AnimatedContainer(
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 200),
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        width: selected ? 20 : 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: selected
                               ? Theme.of(context).colorScheme.primary
                               : Theme.of(context).colorScheme.outlineVariant,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  );
-                }),
-              ),
-              const SizedBox(height: 24),
-              FilledButton(
-                onPressed:
-                    isLastPage
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    onPressed: isLastPage
                         ? _completeAndNavigate
                         : () => _goToNextPage(state.pageIndex),
-                child: Text(
-                  isLastPage ? t.onboarding.start : t.onboarding.next,
-                ),
+                    child: Text(
+                      isLastPage ? t.onboarding.start : t.onboarding.next,
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -162,60 +171,66 @@ class _OnboardingSlideView extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Center(
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(28),
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: colorScheme.outlineVariant),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: colorScheme.primaryContainer,
-                shape: BoxShape.circle,
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                '$index',
-                style: TextStyle(
-                  color: colorScheme.onPrimaryContainer,
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
+      child: SingleChildScrollView(
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: colorScheme.outlineVariant),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: colorScheme.primaryContainer,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  '$index',
+                  style: TextStyle(
+                    color: colorScheme.onPrimaryContainer,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              slide.title,
-              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              slide.body,
-              style: TextStyle(
-                fontSize: 16,
-                height: 1.5,
-                color: colorScheme.onSurfaceVariant,
+              const SizedBox(height: 24),
+              Text(
+                slide.title,
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            Text(
-              '$index / $total',
-              style: TextStyle(
-                color: colorScheme.onSurfaceVariant,
-                fontSize: 12,
-                letterSpacing: 1.2,
+              const SizedBox(height: 16),
+              Text(
+                slide.body,
+                style: TextStyle(
+                  fontSize: 16,
+                  height: 1.5,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
               ),
-            ),
-          ],
+              const SizedBox(height: 24),
+              Text(
+                '$index / $total',
+                style: TextStyle(
+                  color: colorScheme.onSurfaceVariant,
+                  fontSize: 12,
+                  letterSpacing: 1.2,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,103 +1,29 @@
-# Flutter Arms 安全说明
+# 安全边界与恢复
 
-> 最后更新：2026-04-17
+## 凭据与持久化
 
-本文档梳理 Flutter Arms 模板的威胁模型与已知安全短板，派生真实产品前请按 checklist 逐项消化。
+Hive 的完整 session record 包含 access/refresh token 和 user，使用一个 key 写入 encrypted box。Hive cipher key 只保存到平台 secure storage。Android 显式 `resetOnError:false`，避免插件在解密错误时删除唯一密钥；启用插件的迁移备份保护。读取/验证密钥失败即停止启动，**没有明文 fallback**。
 
-## 1. 威胁模型
+迁移只处理模板拥有的 key。旧安全密钥可解密的完整 token/user 迁入 record；只有 token 或损坏 user 不会恢复登录。旧明文 key box 迁入 secure storage 后强制重新登录，验证成功才删除旧 cipher key；无关业务条目不清理。退出写入持久的 signed-out 标记，避免下次启动从遗留字段恢复已退出身份。
 
-| 威胁 | 影响面 | 当前状态 |
-|------|--------|----------|
-| T1 | 本地设备被篡改 / 越狱 / Root | 高 |
-| T2 | Token 被盗 | 高 |
-| T3 | 抓包 / 证书劫持 | 中 |
-| T4 | 日志泄漏敏感字段 | 中 |
-| T5 | 构建产物携带密钥 / 调试入口 | 高 |
-| T6 | Git 仓库泄露敏感环境变量 | 高 |
+密钥丢失、冲突或错误时，不生成替代密钥覆盖已有 encrypted box，且 `crashRecovery:false` 阻止 Hive 将解密失败当作可截断尾部。恢复页不展示原始异常/堆栈。重试不会自动删除文件；长期故障应先备份本地资料、确认 Keychain/系统访问与签名身份，不用“卸载重装”充当默认修复。
 
-## 2. 已知风险与对策
+Android backup XML 排除安全存储偏好与 Hive key/secure box，普通业务 box 仍可备份。Apple entitlements 使用当前 AppIdentifierPrefix + Bundle ID 的 Keychain group；dev/prod 身份分离。必须在真实签名设备上验收读写、冷启动、升级和恢复。Web secure storage 依赖 HTTPS/localhost 与浏览器 WebCrypto，不能等同原生硬件安全边界，且 XSS 能访问应用运行时数据。
 
-### 2.1 ✅ Hive cipher key 安全存储（已修复 S1 模板已知短板）
+## 网络与环境
 
-**现状**：`HiveKvStorage` 启用了 AES cipher，加密 Key 目前已被妥善保存在 `flutter_secure_storage` 中（iOS 走 Keychain，Android 走 Keystore）。
+生产环境拒绝无效/带凭据、query、fragment 的 API URL、非 HTTPS、占位后端、localhost 和 Mock；入口与 native flavor 不一致也失败。开发 Mock 使用合成账号 admin/admin，只覆盖演示端点。生产认证/权限必须由服务器判断，客户端路由 guard 不构成服务端授权。
 
-**鸿蒙（HarmonyOS）兼容注意**：
-- 由于 `flutter_secure_storage` 在 HarmonyOS 上支持暂不完善，我们在 `kv_storage.dart` 内添加了 `try/catch` 降级逻辑。
-- 如果部署在不支持的环境中，程序会在控制台抛出警告 `Secure Storage unavailable` 并降级为原生 Hive 明文存储加密 Key。
-- 如果你的项目强烈依赖鸿蒙端，建议后续自行桥接鸿蒙 `HUKS` API 替换降级逻辑。
+网络层只有一次认证重试；用户切换使旧响应取消。模板未实现 OAuth、Deep Link、Push/IAP 回调校验，不能将这些能力视为已具备。接入时按具体提供方处理 state/nonce、来源和业务权限。
 
-### 2.2 Token 存储
+## 日志
 
-**现状**：Access/Refresh Token 存在 Hive（AES 加密），受 2.1 cipher key 泄露风险影响。
+HTTP 只记录方法、status 和耗时，不记录 URL（路径/query 也可能敏感）、headers、body。ProviderObserver 不 dump 任何值。未捕获异常仅记录事件名、类型与栈，生产 error/warning 不随 verbose 关闭。
 
-**加固建议**：
-- 迁移到 `flutter_secure_storage`（同 2.1）。
-- 生产构建启用代码混淆：`--obfuscate --split-debug-info=build/symbols`。
-- 仅在必要时把 Token 带入日志（Talker 已默认过滤，但接入三方埋点时要复核）。
+AppLog 的 String message 必须由调用方提供固定事件或安全元数据；它不是可接受任意秘密字符串的通用脱敏器。不要 `logger.error(error.toString())` 或 dump Result/Failure。异常对象不 stringify；合成 token/密码与嵌套 cause 测试覆盖现有入口。默认仅本地 Talker，无 Crash SDK 或远端上传保证。
 
-### 2.3 Token 刷新链
+## 发布
 
-**现状**：
-- 主 Dio（`dioProvider`）带 `TokenInterceptor`，拦截 401 自动刷新。
-- 刷新专用 Dio（`authRefreshDioProvider`）**不带** `TokenInterceptor`，避免刷新请求自身 401 导致递归。
-- 刷新失败 → `TokenInterceptor` 清除 Token、`AuthNotifier.logout()`，`AuthGuard` 自动跳 `LoginRoute`。
+`--dart-define` 是公开客户端配置，不能保存服务端密钥。Android 不再用 debug keystore 伪装 Release；缺签名时仅编译验证。Apple ad-hoc/unsigned 也不能视为商店产物。遵循 [发布清单](../RELEASE_CHECKLIST.md)，检查实际产物和签名身份。
 
-**风险点**：并发 401 时靠 `TokenInterceptor` 内部队列保证只刷一次；注意不要在业务层另行捕获 401 后重试。
-
-### 2.4 HTTPS & 证书钉扎
-
-**现状**：Dio 使用系统信任链（默认）。
-
-**深入阅读**：[docs/ai/HTTPS_GUIDE.md](./HTTPS_GUIDE.md) —— 系统信任链 / 自签名 / Pinning 三种方式的原理、优缺点、使用场景、前后端交互流程、Flutter 代码示例、轮换策略、常见坑。
-
-**最小加固建议**（如涉及金融/医疗/IM）：
-- 生产 BaseUrl 必须 HTTPS，`env/prod.json` 里不要放 http 端点。
-- 按 HTTPS_GUIDE §3 接入 SPKI Pinning；pin 走 `--dart-define`，至少维护 2 把 key 支持轮换。
-- 在 CI 中 grep 生产代码不得包含 `badCertificateCallback = (...) => true` 这类全放行语句。
-
-### 2.5 日志
-
-**现状**：`AppLogger`（Talker）在 `env.enableLog=true` 时启用，dev 默认开、prod 默认关（可经 `ENABLE_LOG` 打开用于线上问题排查）。
-
-**加固建议**：
-- Profile 页长按头像打开 `TalkerScreen`（仅 `dev` flavor 启用），生产构建入口已被 flavor 判断关闭，无暴露风险。
-- 接入 Sentry/Bugsnag 时，请过滤掉 Authorization / Cookie / 用户手机号等字段。
-
-### 2.6 `env/*.json` 泄露
-
-**现状**：`.gitignore` 已排除 `env/*.json`，仅保留 `*.example.json`。
-
-**加固建议**：
-- CI 中通过 Secret 生成 `env/prod.json` 再进行 `flutter build`。
-- 不要把真实 API Key / SecretKey 打包进 repo。
-- 真实密钥尽量放服务端，由服务端接口下发短时凭证。
-
-### 2.7 构建加固
-
-**加固建议**（上线前必做）：
-- Android
-  ```
-  flutter build appbundle --flavor prod \
-    --dart-define-from-file=env/prod.json \
-    --obfuscate --split-debug-info=build/symbols
-  ```
-  + `android/app/proguard-rules.pro` 检查是否误 keep 了敏感类。
-- iOS：Archive → App Store Connect，Release 配置 Bitcode/Swift Symbol 默认处理。
-- 禁用 `WebView.setWebContentsDebuggingEnabled(true)`（如引入）。
-
-### 2.8 反调试 / Jailbreak / Root 检测
-
-**现状**：未内置。
-**建议**（金融/IM 类）：`flutter_jailbreak_detection` + 服务端配合降级策略。
-
-## 3. 发布前安全 Checklist
-
-- [ ] `env/prod.json` 不在 git 历史里。
-- [ ] `dio.options.baseUrl` 为 HTTPS。
-- [ ] 生产构建启用 `--obfuscate --split-debug-info`。
-- [ ] 已按 2.1 接入 secure storage（或显式决定保留模板方案并记录风险）。
-- [ ] 日志不打印 Token/密码/身份证号等敏感字段。
-- [ ] 第三方埋点 / 崩溃上报（Firebase/Sentry/Bugly）接入时过滤敏感字段。
-- [ ] iOS `Info.plist` / Android `AndroidManifest.xml` 的权限列表为实际所需。
-- [ ] Proguard 规则不 keep 敏感类（例如含密钥常量的类）。
-- [ ] 如涉及支付/金融：证书钉扎、Jailbreak/Root 检测、反重打包。
+当前 `pubspec.lock` 锁定 flutter_secure_storage 10.3.2。早期配置核查使用 10.3.1 源码；该记录不能作为 10.3.2 的设备迁移验收。变更插件版本时核对默认选项和迁移行为，并使用旧版本数据在目标设备验证；实际依赖以 lockfile 为准。

@@ -15,6 +15,13 @@ DioException _dioEx(
 
 void main() {
   group('AppExceptionMapper.fromDio', () {
+    test('transformTimeout preserves cause and maps to TimeoutException', () {
+      final cause = _dioEx(DioExceptionType.transformTimeout);
+      final ex = AppExceptionMapper.fromDio(cause);
+      expect(ex, isA<TimeoutException>());
+      expect(ex.cause, same(cause));
+    });
+
     test('connectionTimeout -> TimeoutException', () {
       final ex = AppExceptionMapper.fromDio(
         _dioEx(DioExceptionType.connectionTimeout),

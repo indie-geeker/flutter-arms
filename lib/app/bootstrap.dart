@@ -1,10 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show appFlavor;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_arms/app/app.dart';
 import 'package:flutter_arms/app/app_env.dart';
-import 'package:flutter_arms/app/app_screen_size_config.dart';
+import 'package:flutter_arms/app/bootstrap_failure_page.dart';
 import 'package:flutter_arms/core/auth/auth_token_refresher.dart';
 import 'package:flutter_arms/core/error/error_handler.dart';
 import 'package:flutter_arms/core/logger/app_logger.dart';
@@ -14,7 +15,6 @@ import 'package:flutter_arms/core/storage/kv_storage.dart';
 import 'package:flutter_arms/features/auth/application/auth_token_refresher_impl.dart';
 import 'package:flutter_arms/i18n/strings.g.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:screen_size_adapter/screen_size_adapter.dart';
 
 /// 应用统一启动入口。
 ///
@@ -29,37 +29,43 @@ Future<void> bootstrap({required AppFlavor flavor}) async {
 
   await runZonedGuarded<Future<void>>(
     () async {
-      ScreenSizeWidgetsFlutterBinding.ensureInitialized(
-        appScreenSizeAdapterConfig,
-      );
+      WidgetsFlutterBinding.ensureInitialized();
 
-      FlutterError.onError = (FlutterErrorDetails details) {
+      FlutterError.onError = (details) {
         logger.handle(details.exception, details.stack, 'FlutterError');
-        FlutterError.presentError(details);
       };
       PlatformDispatcher.instance.onError = (error, stack) {
         logger.handle(error, stack, 'PlatformDispatcher');
         return true;
       };
 
-      final storage = await const HiveStorageInitializer().initialize();
-      final storedLocale = storage.getLocale();
-      if (storedLocale != null) {
-        await LocaleSettings.setLocale(AppLocaleUtils.parse(storedLocale));
-      }
-
+      final initializer = HiveStorageInitializer();
       runApp(
-        ProviderScope(
-          overrides: [
-            appEnvProvider.overrideWithValue(env),
-            appLoggerProvider.overrideWithValue(logger),
-            kvStorageProvider.overrideWithValue(storage),
-            authTokenRefresherProvider.overrideWith(
-              (ref) => ref.read(authRemoteTokenRefresherProvider),
-            ),
-          ],
-          observers: const [AppProviderObserver()],
-          child: const App(),
+        StartupGate(
+          logger: logger,
+          release: initializer.close,
+          initialize: () async {
+            env.validate(nativeFlavor: appFlavor);
+            final storage = await initializer.initialize();
+            final storedLocale = storage.getLocale();
+            if (storedLocale != null) {
+              await LocaleSettings.setLocale(
+                AppLocaleUtils.parse(storedLocale),
+              );
+            }
+            return ProviderScope(
+              overrides: [
+                appEnvProvider.overrideWithValue(env),
+                appLoggerProvider.overrideWithValue(logger),
+                kvStorageProvider.overrideWithValue(storage),
+                authTokenRefresherProvider.overrideWith(
+                  (ref) => ref.read(authRemoteTokenRefresherProvider),
+                ),
+              ],
+              observers: [AppProviderObserver(logger: logger)],
+              child: const App(),
+            );
+          },
         ),
       );
     },

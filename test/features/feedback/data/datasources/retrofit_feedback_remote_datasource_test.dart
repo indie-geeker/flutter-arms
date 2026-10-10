@@ -11,12 +11,11 @@ void main() {
   test(
     'submit sends a typed request through Retrofit, Dio and the mock API',
     () async {
-      final dio =
-          Dio(BaseOptions(baseUrl: 'https://example.invalid'))
-            ..interceptors.add(
-              MockApiInterceptor(latency: Duration.zero),
-            )
-            ..interceptors.add(const ApiInterceptor());
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.invalid'))
+        ..interceptors.add(
+          MockApiInterceptor(latency: Duration.zero),
+        )
+        ..interceptors.add(const ApiInterceptor());
       addTearDown(() => dio.close(force: true));
       final remote = RetrofitFeedbackRemoteDataSource(
         RetrofitFeedbackApi(dio),

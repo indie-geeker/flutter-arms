@@ -3,6 +3,7 @@
 set -euo pipefail
 
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+source "$ROOT_DIR/tool/_sdk.sh"
 ENV_FILE="$ROOT_DIR/env/dev.json"
 
 ARGS=(
@@ -18,4 +19,4 @@ else
 fi
 
 cd "$ROOT_DIR"
-exec flutter run "${ARGS[@]}" "$@"
+exec "${FLUTTER_CMD[@]}" run "${ARGS[@]}" "$@"

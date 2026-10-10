@@ -15,9 +15,6 @@ void main() {
   setUp(() {
     LocaleSettings.setLocaleSync(AppLocale.en);
     mockKvStorage = _MockKvStorage();
-    when(() => mockKvStorage.getAccessToken()).thenReturn(null);
-    when(() => mockKvStorage.getRefreshToken()).thenReturn(null);
-    when(() => mockKvStorage.getUserMap()).thenReturn(null);
     when(() => mockKvStorage.getThemeMode()).thenReturn(ThemeMode.system);
     when(
       () => mockKvStorage.getThemeSeedColor(),

@@ -18,16 +18,22 @@ class LoginPage extends StatelessWidget {
         automaticallyImplyLeading: false,
         title: Text(t.auth.title),
       ),
-      body: const SafeArea(
-        child: Padding(
-          padding: EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              _LoginHeader(),
-              SizedBox(height: 24),
-              LoginForm(),
-            ],
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: const SingleChildScrollView(
+              padding: EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _LoginHeader(),
+                  SizedBox(height: 24),
+                  LoginForm(),
+                ],
+              ),
+            ),
           ),
         ),
       ),

@@ -46,21 +46,24 @@ void main() {
   });
 
   group('success mapping', () {
-    test('searchFaqs maps every model to a domain entity', () async {
-      when(
-        () => remote.searchFaqs('billing'),
-      ).thenAnswer((_) async => const <FaqItemModel>[faqModel]);
+    test(
+      'searchFaqs trims the query and maps every model to an entity',
+      () async {
+        when(
+          () => remote.searchFaqs('billing'),
+        ).thenAnswer((_) async => const <FaqItemModel>[faqModel]);
 
-      final result = await repository.searchFaqs('billing');
+        final result = await repository.searchFaqs('  billing  ');
 
-      expect(result.data, const <FaqItem>[
-        FaqItem(
-          id: 'faq-1',
-          question: 'How do I send feedback?',
-          answer: 'Open Help & Feedback from your profile.',
-        ),
-      ]);
-    });
+        expect(result.data, const <FaqItem>[
+          FaqItem(
+            id: 'faq-1',
+            question: 'How do I send feedback?',
+            answer: 'Open Help & Feedback from your profile.',
+          ),
+        ]);
+      },
+    );
 
     test('getTickets maps every model to a domain entity', () async {
       when(
@@ -117,7 +120,7 @@ void main() {
         ),
       );
 
-      final result = await repository.searchFaqs('billing');
+      final result = await repository.searchFaqs('  billing  ');
 
       expect(result.failure?.code, FailureCode.network);
       expect(result.failure?.detail, 'offline');

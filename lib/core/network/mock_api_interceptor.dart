@@ -5,7 +5,7 @@ import 'package:dio/dio.dart';
 
 /// 模拟 API 拦截器。
 ///
-/// 当 `AppEnv.useMockApi == true` 时插入到 Dio 拦截链 **首位**，短路 `/auth/*`
+/// 当 `AppEnv.useMockApi == true` 时插入到 Dio 拦截链（Token/日志之后、ApiInterceptor 之前），短路 `/auth/*`
 /// 与 `/feedback/*` 请求并返回预置响应。让派生项目在未接入真实后端前，
 /// 也能完整跑通登录 / 退出 / 刷新和反馈中心流程。
 ///
@@ -14,13 +14,13 @@ import 'package:dio/dio.dart';
 /// - 失败路径用 `handler.reject(dio_ex, true)` 让后续 `onError` 继续执行，
 ///   从而 `ApiInterceptor` + `AppExceptionMapper` + `.asApi()` 的整条生产错误
 ///   链路照常跑完（只是 transport 被短路）。
-/// - 成功路径用 `handler.resolve(resp, true)` 让 `TalkerDioLogger` 等 onResponse
+/// - 成功路径用 `handler.resolve(resp, true)` 让 transport metadata logger 等 onResponse
 ///   拦截器照常打印，便于调试。
 /// - 每个拦截器实例维护独立的反馈工单内存库；新建 Dio 即从预置数据重新开始。
 /// - 预置凭据：`username=admin`、`password=admin`。其它任意组合返回 401。
 ///
 /// 接入真实后端：把 `env/dev.json` 里 `USE_MOCK_API` 明确置为 `"false"`
-/// （删除该键会回落为默认值 `true`），并按 [TEMPLATE_GUIDE §1.4] 指引删除本文件及
+/// （删除该键会回落为默认值 `true`），并按 docs/ai/TEMPLATE_GUIDE.md 指引删除本文件及
 /// `dio_client.dart` 对应几行即可。
 class MockApiInterceptor extends Interceptor {
   /// 构造函数。
@@ -129,8 +129,9 @@ class MockApiInterceptor extends Interceptor {
     RequestInterceptorHandler handler,
   ) async {
     await Future<void>.delayed(latency);
-    final query =
-        (options.queryParameters['q'] as String? ?? '').trim().toLowerCase();
+    final query = (options.queryParameters['q'] as String? ?? '')
+        .trim()
+        .toLowerCase();
     final matches = _mockFaqs
         .where((faq) {
           if (query.isEmpty) return true;

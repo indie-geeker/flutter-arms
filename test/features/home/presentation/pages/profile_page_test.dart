@@ -39,8 +39,6 @@ _MockKvStorage _stubStorage() {
   when(s.getThemeMode).thenReturn(ThemeMode.system);
   when(s.getThemeSeedColor).thenReturn(const Color(0xFF1D4ED8));
   when(s.getLocale).thenReturn(null); // defaults to AppLocale.en
-  when(s.getAccessToken).thenReturn(null);
-  when(s.getUserMap).thenReturn(null);
   return s;
 }
 

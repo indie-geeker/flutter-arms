@@ -1,5 +1,5 @@
 import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/feedback/application/feedback_usecases.dart';
+import 'package:flutter_arms/features/feedback/application/feedback_providers.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_ticket.dart';
 import 'package:flutter_arms/features/feedback/presentation/states/feedback_detail_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -19,7 +19,9 @@ class FeedbackDetailViewModel extends _$FeedbackDetailViewModel {
     final generation = ++_requestGeneration;
     state = state.copyWith(isLoading: true, error: null);
 
-    final result = await ref.read(getFeedbackTicketUseCaseProvider)(ticketId);
+    final result = await ref
+        .read(feedbackRepositoryProvider)
+        .getTicket(ticketId);
     if (!ref.mounted || generation != _requestGeneration) {
       return;
     }

@@ -4,12 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_arms/core/error/failure.dart';
 import 'package:flutter_arms/core/error/failure_code.dart';
 import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/feedback/application/feedback_usecases.dart';
+import 'package:flutter_arms/features/feedback/application/feedback_providers.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_draft.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_ticket.dart';
-import 'package:flutter_arms/features/feedback/domain/usecases/submit_feedback_usecase.dart';
+import 'package:flutter_arms/features/feedback/domain/repositories/feedback_repository.dart';
 import 'package:flutter_arms/features/feedback/presentation/pages/submit_feedback_page.dart';
 import 'package:flutter_arms/features/feedback/presentation/view_models/feedback_center_view_model.dart';
+import 'package:flutter_arms/features/feedback/presentation/view_models/submit_feedback_view_model.dart';
 import 'package:flutter_arms/i18n/strings.g.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,9 +18,6 @@ import 'package:mocktail/mocktail.dart';
 import 'package:super_overlay/super_overlay.dart';
 
 import '../../../../helpers/super_overlay_test_app.dart';
-
-class _MockSubmitFeedbackUseCase extends Mock
-    implements SubmitFeedbackUseCase {}
 
 FeedbackTicket _ticket() => FeedbackTicket(
   id: 'ticket-1',
@@ -29,8 +27,10 @@ FeedbackTicket _ticket() => FeedbackTicket(
   createdAt: DateTime.utc(2026, 7, 16, 12),
 );
 
+class _MockFeedbackRepository extends Mock implements FeedbackRepository {}
+
 void main() {
-  late _MockSubmitFeedbackUseCase submitFeedback;
+  late _MockFeedbackRepository repository;
 
   setUpAll(() {
     registerFallbackValue(
@@ -42,8 +42,8 @@ void main() {
   });
 
   setUp(() {
+    repository = _MockFeedbackRepository();
     LocaleSettings.setLocaleSync(AppLocale.en);
-    submitFeedback = _MockSubmitFeedbackUseCase();
   });
 
   Future<ProviderContainer> pumpPage(
@@ -52,7 +52,7 @@ void main() {
   }) async {
     final container = ProviderContainer(
       overrides: [
-        submitFeedbackUseCaseProvider.overrideWithValue(submitFeedback),
+        feedbackRepositoryProvider.overrideWithValue(repository),
       ],
     );
     addTearDown(container.dispose);
@@ -89,7 +89,7 @@ void main() {
     tester,
   ) async {
     final completer = Completer<Result<FeedbackTicket>>();
-    when(() => submitFeedback(any())).thenAnswer((_) => completer.future);
+    when(() => repository.submit(any())).thenAnswer((_) => completer.future);
     final ticket = _ticket();
     final container = await pumpPage(tester);
 
@@ -103,7 +103,7 @@ void main() {
     expect(submitButton.onPressed, isNull);
     final draft =
         verify(
-              () => submitFeedback(captureAny()),
+              () => repository.submit(captureAny()),
             ).captured.single
             as FeedbackDraft;
     expect(draft.category, FeedbackCategory.suggestion);
@@ -163,7 +163,7 @@ void main() {
   ) async {
     const failure = Failure(code: FailureCode.network);
     when(
-      () => submitFeedback(any()),
+      () => repository.submit(any()),
     ).thenAnswer(
       (_) async => const Result<FeedbackTicket>.failure(failure),
     );
@@ -205,7 +205,36 @@ void main() {
       ),
     );
     expect(editable.focusNode.hasFocus, isTrue);
-    verifyNever(() => submitFeedback(any()));
+    verifyNever(() => repository.submit(any()));
+  });
+
+  testWidgets('editing clears stale errors without resetting the draft', (
+    tester,
+  ) async {
+    final container = await pumpPage(tester);
+    await tester.tap(find.byKey(const Key('feedbackSubmitButton')));
+    await tester.pump();
+    expect(find.text('Please enter your feedback.'), findsOneWidget);
+
+    final fieldFinder = find.byKey(const Key('feedbackMessageField'));
+    await tester.enterText(fieldFinder, 'A useful suggestion');
+    await tester.pump();
+
+    expect(find.text('Please enter your feedback.'), findsNothing);
+    final field = tester.widget<TextFormField>(fieldFinder);
+    expect(field.controller!.text, 'A useful suggestion');
+    expect(field.controller!.selection.baseOffset, 19);
+    expect(
+      container.read(submitFeedbackViewModelProvider).message,
+      'A useful suggestion',
+    );
+
+    await tester.enterText(fieldFinder, '   ');
+    await tester.tap(find.byKey(const Key('feedbackSubmitButton')));
+    await tester.pump();
+    expect(find.text('Please enter your feedback.'), findsOneWidget);
+    expect(find.text('Send feedback?'), findsNothing);
+    verifyNever(() => repository.submit(any()));
   });
 
   testWidgets('leaving during a request still closes global loading', (
@@ -216,7 +245,7 @@ void main() {
     addTearDown(showSubmitPage.dispose);
     final container = ProviderContainer(
       overrides: [
-        submitFeedbackUseCaseProvider.overrideWithValue(submitFeedback),
+        feedbackRepositoryProvider.overrideWithValue(repository),
       ],
     );
     addTearDown(container.dispose);
@@ -227,15 +256,13 @@ void main() {
           child: SuperOverlayTestApp(
             home: ValueListenableBuilder<bool>(
               valueListenable: showSubmitPage,
-              builder:
-                  (_, visible, _) =>
-                      visible
-                          ? SubmitFeedbackPage.test(
-                            submitOverride: () => completer.future,
-                          )
-                          : const Scaffold(
-                            body: Center(child: Text('Page left')),
-                          ),
+              builder: (_, visible, _) => visible
+                  ? SubmitFeedbackPage.test(
+                      submitOverride: () => completer.future,
+                    )
+                  : const Scaffold(
+                      body: Center(child: Text('Page left')),
+                    ),
             ),
           ),
         ),

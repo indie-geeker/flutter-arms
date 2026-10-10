@@ -1,20 +1,25 @@
 {
   "common": {
     "logout": "退出登录",
-    "retry": "重试"
+    "retry": "重试",
+    "empty": "暂无内容",
+    "confirm": "确认",
+    "cancel": "取消",
+    "loading": "加载中..."
   },
   "auth": {
     "title": "登录",
     "welcomeBack": "欢迎登录",
     "username": "账号",
     "password": "密码",
-    "submit": "登录"
+    "submit": "登录",
+    "sessionRecovery": "登录数据需要恢复。重试将清除登录信息，请重新登录，其他数据会保留。"
   },
   "onboarding": {
     "slide1Title": "快速启动模板",
     "slide1Body": "从一套可运行的 Flutter 模板开始，直接进入业务开发。",
-    "slide2Title": "Clean Architecture + MVVM",
-    "slide2Body": "按清晰的分层组织代码，方便扩展和维护。",
+    "slide2Title": "易于修改",
+    "slide2Body": "保留有用的边界，在产品需要时再增加复杂度。",
     "slide3Title": "更快交付",
     "slide3Body": "完成引导后直接进入登录页，开始你的项目。",
     "skip": "跳过",
@@ -97,5 +102,10 @@
     "validation": "参数校验失败，请检查后重试",
     "cancelled": "请求已取消",
     "unknown": "发生未知错误，请稍后重试"
+  },
+  "startup": {
+    "title": "暂时无法启动",
+    "message": "无法打开本地数据。请解锁设备后重试；若仍然失败，请保留应用并联系支持。",
+    "configuration": "应用配置不正确，请联系支持或安装更新版本。"
   }
 }

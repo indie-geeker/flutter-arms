@@ -3,17 +3,14 @@ import 'dart:async';
 import 'package:flutter_arms/core/error/failure.dart';
 import 'package:flutter_arms/core/error/failure_code.dart';
 import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/feedback/application/feedback_usecases.dart';
+import 'package:flutter_arms/features/feedback/application/feedback_providers.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_draft.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_ticket.dart';
-import 'package:flutter_arms/features/feedback/domain/usecases/submit_feedback_usecase.dart';
+import 'package:flutter_arms/features/feedback/domain/repositories/feedback_repository.dart';
 import 'package:flutter_arms/features/feedback/presentation/view_models/submit_feedback_view_model.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-
-class _MockSubmitFeedbackUseCase extends Mock
-    implements SubmitFeedbackUseCase {}
 
 FeedbackTicket _ticket() => FeedbackTicket(
   id: 'ticket-1',
@@ -23,8 +20,10 @@ FeedbackTicket _ticket() => FeedbackTicket(
   createdAt: DateTime.utc(2026, 7, 16, 12),
 );
 
+class _MockFeedbackRepository extends Mock implements FeedbackRepository {}
+
 void main() {
-  late _MockSubmitFeedbackUseCase submitFeedback;
+  late _MockFeedbackRepository repository;
 
   setUpAll(() {
     registerFallbackValue(
@@ -36,13 +35,13 @@ void main() {
   });
 
   setUp(() {
-    submitFeedback = _MockSubmitFeedbackUseCase();
+    repository = _MockFeedbackRepository();
   });
 
   ProviderContainer createContainer() {
     final container = ProviderContainer(
       overrides: [
-        submitFeedbackUseCaseProvider.overrideWithValue(submitFeedback),
+        feedbackRepositoryProvider.overrideWithValue(repository),
       ],
     );
     addTearDown(container.dispose);
@@ -96,13 +95,13 @@ void main() {
       final state = container.read(submitFeedbackViewModelProvider);
       expect(state.isSubmitting, isFalse);
       expect(state.error?.code, FailureCode.validation);
-      verifyNever(() => submitFeedback(any()));
+      verifyNever(() => repository.submit(any()));
     },
   );
 
   test('submits a trimmed draft and exposes the pending lifecycle', () async {
     final completer = Completer<Result<FeedbackTicket>>();
-    when(() => submitFeedback(any())).thenAnswer((_) => completer.future);
+    when(() => repository.submit(any())).thenAnswer((_) => completer.future);
     final ticket = _ticket();
     final container = createContainer();
     final notifier = container.read(submitFeedbackViewModelProvider.notifier);
@@ -118,7 +117,7 @@ void main() {
     );
     final draft =
         verify(
-              () => submitFeedback(captureAny()),
+              () => repository.submit(captureAny()),
             ).captured.single
             as FeedbackDraft;
     expect(
@@ -144,7 +143,7 @@ void main() {
       detail: 'Feedback service unavailable',
     );
     when(
-      () => submitFeedback(any()),
+      () => repository.submit(any()),
     ).thenAnswer(
       (_) async => const Result<FeedbackTicket>.failure(failure),
     );
@@ -166,7 +165,7 @@ void main() {
 
   test('duplicate submit reuses the same in-flight result', () async {
     final completer = Completer<Result<FeedbackTicket>>();
-    when(() => submitFeedback(any())).thenAnswer((_) => completer.future);
+    when(() => repository.submit(any())).thenAnswer((_) => completer.future);
     final ticket = _ticket();
     final container = createContainer();
     final notifier = container.read(submitFeedbackViewModelProvider.notifier);
@@ -176,7 +175,7 @@ void main() {
     final second = notifier.submit();
 
     expect(identical(first, second), isTrue);
-    verify(() => submitFeedback(any())).called(1);
+    verify(() => repository.submit(any())).called(1);
 
     completer.complete(Result<FeedbackTicket>.success(ticket));
     expect((await first).data, ticket);
@@ -185,7 +184,7 @@ void main() {
 
   test('pending submit completes safely after auto-dispose', () async {
     final completer = Completer<Result<FeedbackTicket>>();
-    when(() => submitFeedback(any())).thenAnswer((_) => completer.future);
+    when(() => repository.submit(any())).thenAnswer((_) => completer.future);
     final ticket = _ticket();
     final expected = Result<FeedbackTicket>.success(ticket);
     final container = createContainer();
@@ -213,7 +212,7 @@ void main() {
 
   test('unexpected exceptions cannot leave submission stuck pending', () async {
     final completer = Completer<Result<FeedbackTicket>>();
-    when(() => submitFeedback(any())).thenAnswer((_) => completer.future);
+    when(() => repository.submit(any())).thenAnswer((_) => completer.future);
     final container = createContainer();
     final notifier = container.read(submitFeedbackViewModelProvider.notifier);
     notifier.setMessage('Please add a compact layout.');

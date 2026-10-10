@@ -2,30 +2,18 @@ import 'package:flutter_arms/core/error/app_exception.dart';
 import 'package:flutter_arms/core/error/failure.dart';
 import 'package:flutter_arms/core/error/failure_code.dart';
 import 'package:flutter_arms/core/logger/app_log.dart';
-import 'package:flutter_arms/core/logger/app_logger.dart';
 import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/auth/data/datasources/auth_local_datasource.dart';
+import 'package:flutter_arms/features/auth/application/auth_session.dart';
 import 'package:flutter_arms/features/auth/data/datasources/auth_remote_datasource.dart';
-import 'package:flutter_arms/features/auth/data/datasources/retrofit_auth_remote_datasource.dart';
+import 'package:flutter_arms/features/auth/data/models/auth_session_record.dart';
 import 'package:flutter_arms/features/auth/data/models/user_model.dart';
 import 'package:flutter_arms/features/auth/domain/entities/user.dart';
 import 'package:flutter_arms/features/auth/domain/repositories/auth_repository.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-part 'auth_repository_impl.g.dart';
-
-/// 认证仓储实现。
-///
-/// 契约：
-/// - 只与 [AppException] 子类打交道（由 DataSource adapter 保证）。
-/// - 在 `on AppException catch` 处转换为 `Result.failure(Failure.fromException(e))`，
-///   不让 `DioException` 暴露给 Domain / Presentation 层。
 class AuthRepositoryImpl implements AuthRepository {
-  /// 构造函数。
-  const AuthRepositoryImpl(this._remote, this._local, this._logger);
-
+  const AuthRepositoryImpl(this._remote, this._session, this._logger);
   final AuthRemoteDataSource _remote;
-  final AuthLocalDataSource _local;
+  final AuthSession _session;
   final AppLog _logger;
 
   @override
@@ -34,59 +22,61 @@ class AuthRepositoryImpl implements AuthRepository {
     required String password,
   }) async {
     try {
-      final token = await _remote.login(<String, dynamic>{
+      final attempt = await _session.beginLogin();
+      if (!_session.isCurrent(attempt)) return _cancelled;
+      final token = await _remote.login({
         'username': username,
         'password': password,
       });
-      await _local.saveToken(token);
-
-      final userModel = await _remote.me();
-      await _local.saveUser(userModel);
-      return Result.success(userModel.toEntity());
-    } on AppException catch (e) {
-      return Result.failure(Failure.fromException(e));
+      if (!_session.isCurrent(attempt)) return _cancelled;
+      if (token.accessToken.isEmpty || token.refreshToken.isEmpty) {
+        return const Result.failure(Failure(code: FailureCode.badResponse));
+      }
+      // Candidate credentials are scoped to this request, never published early.
+      final user = await _remote.me(accessToken: token.accessToken);
+      final committed = await _session.commit(
+        attempt,
+        AuthSessionRecord(token: token, user: user),
+      );
+      return committed ? Result.success(user.toEntity()) : _cancelled;
+    } on AppException catch (error) {
+      return Result.failure(Failure.fromException(error));
+    } on Object catch (error, stack) {
+      _logger.error('auth login failed (${error.runtimeType})', null, stack);
+      return const Result.failure(Failure(code: FailureCode.unknown));
     }
   }
 
-  @override
-  Future<void> logout() async {
-    try {
-      await _remote.logout();
-    } on AppException catch (e, st) {
-      _logger.warning('remote logout failed, clearing local anyway', e, st);
-    }
-    await _local.clearAuth();
-  }
+  static const Result<User> _cancelled = Result.failure(
+    Failure(code: FailureCode.cancelled),
+  );
 
   @override
-  Future<Result<String>> refreshToken(String refreshToken) async {
-    try {
-      final token = await _remote.refreshToken(<String, dynamic>{
-        'refreshToken': refreshToken,
-      });
-      await _local.saveToken(token);
-      return Result.success(token.accessToken);
-    } on AppException catch (e) {
-      return Result.failure(Failure.fromException(e));
+  Future<void> logout() {
+    final access = _session.accessToken;
+    final clearing = _session.clear();
+    Future<void> revoke() async {
+      if (access == null) return;
+      try {
+        await _remote.logout(accessToken: access);
+      } on Object catch (error, stack) {
+        _logger.warning(
+          'remote logout failed (${error.runtimeType})',
+          null,
+          stack,
+        );
+      }
     }
+
+    // Remote availability cannot delay local invalidation. Local failures remain visible.
+    return Future.wait<void>([clearing, revoke()]).then((_) {});
   }
 
   @override
   Future<Result<User>> getCurrentUser() async {
-    final localUser = _local.getUser();
-    if (localUser == null) {
-      return const Result.failure(Failure(code: FailureCode.auth));
-    }
-    return Result.success(localUser.toEntity());
+    final user = _session.record?.user.toEntity();
+    return user == null
+        ? const Result.failure(Failure(code: FailureCode.auth))
+        : Result.success(user);
   }
-}
-
-/// 认证仓储依赖注入。
-@Riverpod(keepAlive: true)
-AuthRepository authRepository(Ref ref) {
-  return AuthRepositoryImpl(
-    ref.read(authRemoteDataSourceProvider),
-    ref.read(authLocalDataSourceProvider),
-    ref.read(appLoggerProvider),
-  );
 }

@@ -12,9 +12,6 @@ abstract class AuthRepository {
   /// 用户登出。
   Future<void> logout();
 
-  /// 刷新 Token。
-  Future<Result<String>> refreshToken(String refreshToken);
-
   /// 获取当前用户。
   Future<Result<User>> getCurrentUser();
 }

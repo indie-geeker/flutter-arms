@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_arms/core/constants/app_constants.dart';
 import 'package:flutter_arms/core/theme/app_colors.dart';
@@ -10,31 +10,17 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'kv_storage.g.dart';
 
+/// Do not let a plugin decryption failure erase the only copy of the Hive key.
+const protectedKeyStorage = FlutterSecureStorage(
+  aOptions: AndroidOptions(resetOnError: false, migrateWithBackup: true),
+);
+
 /// 键值存储接口。
 abstract class KvStorage {
-  /// 读取访问令牌。
-  String? getAccessToken();
-
-  /// 写入访问令牌。
-  Future<void> saveAccessToken(String token);
-
-  /// 读取刷新令牌。
-  String? getRefreshToken();
-
-  /// 写入刷新令牌。
-  Future<void> saveRefreshToken(String token);
-
-  /// 清理令牌。
-  Future<void> clearTokens();
-
-  /// 读取用户数据。
-  Map<String, dynamic>? getUserMap();
-
-  /// 写入用户数据。
-  Future<void> saveUserMap(Map<String, dynamic> value);
-
-  /// 清理用户数据。
-  Future<void> clearUser();
+  /// Complete credentials and user, stored atomically in the encrypted box.
+  Map<String, dynamic>? getSessionMap();
+  Future<void> saveSessionMap(Map<String, dynamic> value);
+  Future<void> clearSession();
 
   /// 读取主题模式。
   ThemeMode getThemeMode();
@@ -63,110 +49,198 @@ abstract class KvStorage {
 
 /// Hive 存储实现。
 class HiveKvStorage implements KvStorage {
-  HiveKvStorage._();
+  HiveKvStorage._(this._commonBox, this._secureBox);
 
-  static final HiveKvStorage instance = HiveKvStorage._();
+  final Box<dynamic> _commonBox;
+  final Box<dynamic> _secureBox;
 
-  static bool _initialized = false;
-
-  static late Box<dynamic> _commonBox;
-  static late Box<dynamic> _secureBox;
-
-  /// 初始化 Hive 与加密盒子。
-  static Future<void> ensureInitialized() async {
-    if (_initialized) {
-      return;
+  /// Opens only owned boxes. Failed key validation must never invoke Hive recovery.
+  static Future<HiveKvStorage> open({
+    String? path,
+    FlutterSecureStorage secureStorage = protectedKeyStorage,
+  }) async {
+    if (path == null) {
+      await Hive.initFlutter();
+    } else {
+      Hive.init(path);
     }
-
-    await Hive.initFlutter();
-
-    List<int>? keyBytes;
-    try {
-      const secureStorage = FlutterSecureStorage();
-      final secureKey = await secureStorage.read(key: AppConstants.cipherKey);
-      if (secureKey == null) {
-        final newKey = Hive.generateSecureKey();
-        await secureStorage.write(
-          key: AppConstants.cipherKey,
-          value: base64UrlEncode(newKey),
-        );
-        keyBytes = newKey;
-      } else {
-        keyBytes = base64Url.decode(secureKey);
-      }
-    } on Object catch (e) {
-      // 如果平台不支持或出现 MissingPluginException 等，回退到原有逻辑
-      debugPrint(
-        'Secure Storage unavailable, falling back to plain text box for cipher key: $e',
-      );
-      final keyBox = await Hive.openBox<dynamic>(AppConstants.keyBoxName);
-      final storedKey = keyBox.get(AppConstants.cipherKey);
-      if (storedKey is List<int>) {
-        keyBytes = storedKey;
-      } else {
-        final newKey = Hive.generateSecureKey();
-        await keyBox.put(AppConstants.cipherKey, newKey);
-        keyBytes = newKey;
-      }
-    }
-
-    _commonBox = await Hive.openBox<dynamic>(AppConstants.commonBoxName);
-    _secureBox = await Hive.openBox<dynamic>(
+    for (final name in [
+      AppConstants.commonBoxName,
       AppConstants.secureBoxName,
-      encryptionCipher: HiveAesCipher(Uint8List.fromList(keyBytes)),
-    );
-
-    _initialized = true;
-  }
-
-  @override
-  String? getAccessToken() =>
-      _secureBox.get(AppConstants.accessTokenKey) as String?;
-
-  @override
-  Future<void> saveAccessToken(String token) async {
-    await _secureBox.put(AppConstants.accessTokenKey, token);
-  }
-
-  @override
-  String? getRefreshToken() =>
-      _secureBox.get(AppConstants.refreshTokenKey) as String?;
-
-  @override
-  Future<void> saveRefreshToken(String token) async {
-    await _secureBox.put(AppConstants.refreshTokenKey, token);
-  }
-
-  @override
-  Future<void> clearTokens() async {
-    await _secureBox.delete(AppConstants.accessTokenKey);
-    await _secureBox.delete(AppConstants.refreshTokenKey);
-  }
-
-  @override
-  Map<String, dynamic>? getUserMap() {
-    final raw = _commonBox.get(AppConstants.userKey) as String?;
-    if (raw == null || raw.isEmpty) {
-      return null;
+      AppConstants.keyBoxName,
+    ]) {
+      if (Hive.isBoxOpen(name)) throw StateError('Storage is already open');
     }
-
-    final decoded = jsonDecode(raw);
-    if (decoded is Map<String, dynamic>) {
-      return decoded;
+    Box<dynamic>? legacyBox;
+    Box<dynamic>? secureBox;
+    Box<dynamic>? commonBox;
+    try {
+      // A plugin/keychain error stops initialization; it is never a fallback signal.
+      final encoded = await secureStorage.read(key: AppConstants.cipherKey);
+      final protectedKey = encoded == null
+          ? null
+          : _validateKey(base64Url.decode(encoded));
+      List<int>? legacyKey;
+      if (await Hive.boxExists(AppConstants.keyBoxName)) {
+        legacyBox = await Hive.openBox<dynamic>(
+          AppConstants.keyBoxName,
+          crashRecovery: false,
+        );
+        final Object? value = legacyBox.get(AppConstants.cipherKey);
+        if (value != null) legacyKey = _validateKey(value);
+      }
+      if (protectedKey != null &&
+          legacyKey != null &&
+          !listEquals(protectedKey, legacyKey)) {
+        throw StateError('Conflicting storage keys; recovery required');
+      }
+      final exists = await Hive.boxExists(AppConstants.secureBoxName);
+      if (exists && protectedKey == null && legacyKey == null) {
+        throw StateError('Encrypted data exists without its key');
+      }
+      final key = protectedKey ?? legacyKey ?? Hive.generateSecureKey();
+      if (exists) {
+        secureBox = await Hive.openBox<dynamic>(
+          AppConstants.secureBoxName,
+          encryptionCipher: HiveAesCipher(key),
+          crashRecovery: false,
+        );
+      }
+      if (protectedKey == null) {
+        final value = base64UrlEncode(key);
+        await secureStorage.write(key: AppConstants.cipherKey, value: value);
+        if (await secureStorage.read(key: AppConstants.cipherKey) != value) {
+          throw StateError('Secure key verification failed');
+        }
+      }
+      secureBox ??= await Hive.openBox<dynamic>(
+        AppConstants.secureBoxName,
+        encryptionCipher: HiveAesCipher(key),
+        crashRecovery: false,
+      );
+      commonBox = await Hive.openBox<dynamic>(
+        AppConstants.commonBoxName,
+        crashRecovery: false,
+      );
+      final storage = HiveKvStorage._(commonBox, secureBox);
+      await storage._migrateSession(requireSignIn: legacyKey != null);
+      if (legacyKey != null) {
+        await legacyBox!.delete(AppConstants.cipherKey);
+        await legacyBox.flush();
+      }
+      await legacyBox?.close();
+      return storage;
+    } on Object {
+      // Keep files and migration sources; release only boxes opened by this attempt.
+      if (legacyBox?.isOpen ?? false) await legacyBox!.close();
+      if (secureBox?.isOpen ?? false) await secureBox!.close();
+      if (commonBox?.isOpen ?? false) await commonBox!.close();
+      rethrow;
     }
+  }
 
-    return null;
+  static List<int> _validateKey(Object value) {
+    if (value is! List ||
+        value.length != 32 ||
+        value.any((byte) => byte is! int || byte < 0 || byte > 255)) {
+      throw const FormatException('Invalid storage key');
+    }
+    return List<int>.from(value);
+  }
+
+  Future<void> _migrateSession({required bool requireSignIn}) async {
+    var canRemoveLegacy = requireSignIn;
+    if (requireSignIn) {
+      // A plaintext-protected credential cannot become trusted by moving its key.
+      await clearSession();
+      await _secureBox.flush();
+      if (getSessionMap() != null) {
+        throw StateError('Session reset verification failed');
+      }
+    } else if (!_secureBox.containsKey(AppConstants.sessionKey)) {
+      final access = _secureBox.get(AppConstants.accessTokenKey);
+      final refresh = _secureBox.get(AppConstants.refreshTokenKey);
+      final rawUser = _commonBox.get(AppConstants.userKey);
+      Map<String, dynamic>? user;
+      try {
+        if (rawUser is String) {
+          user = jsonDecode(rawUser) as Map<String, dynamic>;
+        }
+      } on Object {
+        // Preserve malformed legacy source for recovery, but never authenticate it.
+      }
+      final complete =
+          access is String &&
+          access.isNotEmpty &&
+          refresh is String &&
+          refresh.isNotEmpty &&
+          user != null &&
+          user['id'] is String &&
+          (user['id'] as String).isNotEmpty &&
+          user['name'] is String &&
+          user['email'] is String;
+      if (complete) {
+        final record = <String, dynamic>{
+          'version': 1,
+          'accessToken': access,
+          'refreshToken': refresh,
+          'user': user,
+        };
+        await saveSessionMap(record);
+        await _secureBox.flush();
+        if (jsonEncode(getSessionMap()) != jsonEncode(record)) {
+          throw StateError('Session migration verification failed');
+        }
+        canRemoveLegacy = true;
+      } else {
+        await clearSession();
+      }
+    } else {
+      try {
+        final record = getSessionMap();
+        canRemoveLegacy =
+            record != null &&
+            record['version'] == 1 &&
+            record['accessToken'] is String &&
+            record['refreshToken'] is String &&
+            record['user'] is Map;
+      } on Object {
+        // AuthSession rejects the malformed record; retain its source.
+      }
+    }
+    if (canRemoveLegacy) {
+      await _secureBox.deleteAll([
+        AppConstants.accessTokenKey,
+        AppConstants.refreshTokenKey,
+      ]);
+      await _commonBox.delete(AppConstants.userKey);
+    }
+  }
+
+  Future<void> close() async {
+    await Future.wait<void>([
+      if (_commonBox.isOpen) _commonBox.close(),
+      if (_secureBox.isOpen) _secureBox.close(),
+    ]);
   }
 
   @override
-  Future<void> saveUserMap(Map<String, dynamic> value) async {
-    await _commonBox.put(AppConstants.userKey, jsonEncode(value));
+  Map<String, dynamic>? getSessionMap() {
+    final raw = _secureBox.get(AppConstants.sessionKey);
+    if (raw == null) return null;
+    final value = jsonDecode(raw as String) as Map<String, dynamic>;
+    return value['signedOut'] == true ? null : value;
   }
 
   @override
-  Future<void> clearUser() async {
-    await _commonBox.delete(AppConstants.userKey);
-  }
+  Future<void> saveSessionMap(Map<String, dynamic> value) =>
+      _secureBox.put(AppConstants.sessionKey, jsonEncode(value));
+
+  @override
+  Future<void> clearSession() => _secureBox.put(
+    AppConstants.sessionKey,
+    jsonEncode({'version': 1, 'signedOut': true}),
+  );
 
   @override
   ThemeMode getThemeMode() {
@@ -217,4 +291,5 @@ class HiveKvStorage implements KvStorage {
 
 /// 存储依赖注入。
 @Riverpod(keepAlive: true)
-KvStorage kvStorage(Ref ref) => HiveKvStorage.instance;
+KvStorage kvStorage(Ref ref) =>
+    throw StateError('KvStorage must be initialized and injected by bootstrap');

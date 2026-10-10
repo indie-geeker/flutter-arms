@@ -1,332 +1,419 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/args.dart';
 
-// 转换为大驼峰 (CamelCase)
-String toUpperCamelCase(String snakeCase) {
-  return snakeCase.split('_').map((word) {
-    if (word.isEmpty) return word;
-    return word[0].toUpperCase() + word.substring(1);
-  }).join();
-}
-
-// 转换为小驼峰 (camelCase)
-String toLowerCamelCase(String snakeCase) {
-  final upper = toUpperCamelCase(snakeCase);
-  if (upper.isEmpty) return upper;
-  return upper[0].toLowerCase() + upper.substring(1);
-}
-
+/// Generates one working REST list flow. All preconditions precede file writes.
 void main(List<String> arguments) {
-  final parser =
-      ArgParser()
-        ..addOption('name', abbr: 'n', help: 'Feature 名称 (例如: user_profile)');
-
-  final argResults = parser.parse(arguments);
-  final featureName = argResults['name'] as String?;
-
-  if (featureName == null || featureName.isEmpty) {
-    stderr.writeln('错误: 缺少 --name 参数。');
-    stderr.writeln('用法: dart tool/gen_feature.dart --name <feature_name>');
-    exit(1);
+  try {
+    final parser = ArgParser()
+      ..addOption('name', abbr: 'n', mandatory: true)
+      ..addOption('guard', allowed: ['auth', 'public'], defaultsTo: 'auth');
+    final args = parser.parse(arguments);
+    final name = args['name'] as String;
+    if (!RegExp(r'^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$').hasMatch(name) ||
+        _dartKeywords.contains(name)) {
+      throw const FormatException(
+        'Use snake_case without Dart keywords or path separators',
+      );
+    }
+    final root = Directory.current.absolute;
+    final pubspec = File('${root.path}/pubspec.yaml').readAsStringSync();
+    final package = RegExp(
+      r'^name:\s*([a-z][a-z0-9_]*)\s*$',
+      multiLine: true,
+    ).firstMatch(pubspec)?.group(1);
+    if (package == null) {
+      throw const FormatException('Run from the project root');
+    }
+    final feature = 'lib/features/$name';
+    final tests = 'test/features/$name';
+    if (Directory(feature).existsSync() || Directory(tests).existsSync()) {
+      throw const FormatException('Feature or test directory already exists');
+    }
+    final title = name
+        .split('_')
+        .map((part) => '${part[0].toUpperCase()}${part.substring(1)}')
+        .join();
+    final camel = '${title[0].toLowerCase()}${title.substring(1)}';
+    final routerFile = File('lib/app/app_router.dart');
+    final router = routerFile.readAsStringSync();
+    const marker = 'return <AutoRoute>[';
+    if (marker.allMatches(router).length != 1 ||
+        !router.contains("part 'app_router.gr.dart';") ||
+        (args['guard'] == 'auth' && !router.contains('AuthGuard _authGuard'))) {
+      throw const FormatException(
+        'Unsupported AppRouter structure; no files written',
+      );
+    }
+    final translations = <String, Map<String, dynamic>>{};
+    for (final locale in ['en', 'zh']) {
+      final path = 'lib/i18n/$locale.i18n.json';
+      final json =
+          jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
+      if (json.containsKey(camel)) {
+        throw const FormatException('Translation key already exists');
+      }
+      json[camel] = {'title': name.replaceAll('_', ' ')};
+      translations[path] = json;
+    }
+    final pageImport =
+        "import 'package:$package/features/$name/presentation/${name}_page.dart';";
+    final guard = args['guard'] == 'auth'
+        ? ', guards: <AutoRouteGuard>[_authGuard]'
+        : '';
+    var updatedRouter = router.replaceFirst(
+      marker,
+      "$marker\n      AutoRoute(page: ${title}Route.page, path: '/${name.replaceAll('_', '-')}'$guard),",
+    );
+    updatedRouter = '$pageImport\n$updatedRouter';
+    final planned = <String, String>{
+      for (final entry in _templates.entries)
+        '${entry.key.startsWith('test/') ? tests : feature}/${entry.key.replaceFirst(RegExp('^(lib|test)/'), '').replaceAll('@name@', name)}':
+            entry.value
+                .replaceAll('@name@', name)
+                .replaceAll('@Class@', title)
+                .replaceAll('@camel@', camel)
+                .replaceAll('@pkg@', package)
+                .replaceAll(
+                  '@authExtra@',
+                  args['guard'] == 'public'
+                      ? "  @Extra({'requiresAuth': false})\n"
+                      : '',
+                ),
+      'lib/app/app_router.dart': updatedRouter,
+      for (final entry in translations.entries)
+        entry.key:
+            '${const JsonEncoder.withIndent('  ').convert(entry.value)}\n',
+    };
+    // Keep rollback scoped to this invocation; never delete user directories.
+    final originals = <String, String?>{};
+    try {
+      for (final entry in planned.entries) {
+        final file = File(entry.key);
+        originals[entry.key] = file.existsSync()
+            ? file.readAsStringSync()
+            : null;
+        file.parent.createSync(recursive: true);
+        file.writeAsStringSync(
+          entry.key.endsWith('.dart') ? _sortImports(entry.value) : entry.value,
+        );
+      }
+    } on Object {
+      for (final entry in originals.entries) {
+        final file = File(entry.key);
+        if (entry.value == null) {
+          if (file.existsSync()) file.deleteSync();
+        } else {
+          file.writeAsStringSync(entry.value!);
+        }
+      }
+      rethrow;
+    }
+    stdout.writeln(
+      'Generated $feature (8 source files + 2 tests). Route: /${name.replaceAll('_', '-')} (${args['guard']}).',
+    );
+    stdout.writeln(
+      'Next: tool/gen.sh && tool/test.sh. Implement GET /$name in your backend; no mock success is invented.',
+    );
+  } on Object catch (error) {
+    stderr.writeln('Feature generation failed: $error');
+    exitCode = 1;
   }
+}
 
-  final className = toUpperCamelCase(featureName);
-  final providerName = toLowerCamelCase(featureName);
-  final libDir = Directory('lib/features/$featureName');
+String _sortImports(String source) {
+  final imports = RegExp(
+    r'^import [^\n]+;\n',
+    multiLine: true,
+  ).allMatches(source).map((m) => m[0]!.trim()).toList()..sort();
+  if (imports.isEmpty) return source;
+  return '${imports.join('\n')}\n\n${source.replaceAll(RegExp(r"^import [^\n]+;\n", multiLine: true), '').trimLeft()}';
+}
 
-  if (libDir.existsSync()) {
-    stderr.writeln('错误: Feature 目录已存在 (${libDir.path})。');
-    exit(1);
-  }
-
-  stdout.writeln('🚀 正在生成 Feature: $featureName ($className)...');
-
-  final filesToCreate = <String, String>{
-    // --- Application Layer ---
-    'application/${featureName}_usecases.dart': '''
-import 'package:flutter_arms/features/$featureName/data/repositories/${featureName}_repository_impl.dart';
-import 'package:flutter_arms/features/$featureName/domain/usecases/get_${featureName}_usecase.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
-
-part '${featureName}_usecases.g.dart';
-
-/// $className 用例依赖注入。
-@Riverpod(keepAlive: true)
-Get${className}UseCase get${className}UseCase(Ref ref) {
-  return Get${className}UseCase(ref.read(${providerName}RepositoryProvider));
+const _templates = <String, String>{
+  'lib/domain/entities/@name@_item.dart': '''
+/// Backend-independent value consumed by the UI.
+class @Class@Item {
+  const @Class@Item({required this.id, required this.title});
+  final String id;
+  final String title;
 }
 ''',
+  'lib/domain/repositories/@name@_repository.dart': '''
+import 'package:@pkg@/core/result/result.dart';
+import 'package:@pkg@/features/@name@/domain/entities/@name@_item.dart';
 
-    // --- Data Layer ---
-    'data/datasources/${featureName}_remote_datasource.dart': '''
-import 'package:flutter_arms/features/$featureName/data/models/${featureName}_dto.dart';
-
-/// $className 远程数据源接口。
-abstract interface class ${className}RemoteDataSource {
-  /// 获取 $className 数据。
-  Future<${className}Dto> get();
+/// Backend replacement and test seam.
+// ignore: one_member_abstracts
+abstract interface class @Class@Repository {
+  Future<Result<List<@Class@Item>>> getItems();
 }
 ''',
-    'data/datasources/retrofit_${featureName}_remote_datasource.dart': '''
+  'lib/data/models/@name@_dto.dart': r'''
+import 'package:@pkg@/features/@name@/domain/entities/@name@_item.dart';
+import 'package:json_annotation/json_annotation.dart';
+
+part '@name@_dto.g.dart';
+
+@JsonSerializable()
+class @Class@Dto {
+  const @Class@Dto({required this.id, required this.title});
+  factory @Class@Dto.fromJson(Map<String, dynamic> json) => _$@Class@DtoFromJson(json);
+  final String id;
+  final String title;
+  Map<String, dynamic> toJson() => _$@Class@DtoToJson(this);
+  @Class@Item toEntity() => @Class@Item(id: id, title: title);
+}
+''',
+  'lib/data/@name@_api.dart': '''
 import 'package:dio/dio.dart';
-import 'package:flutter_arms/core/network/dio_client.dart';
-import 'package:flutter_arms/core/network/dio_ext.dart';
-import 'package:flutter_arms/features/$featureName/data/datasources/${featureName}_remote_datasource.dart';
-import 'package:flutter_arms/features/$featureName/data/models/${featureName}_dto.dart';
+import 'package:@pkg@/features/@name@/data/models/@name@_dto.dart';
 import 'package:retrofit/retrofit.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-part 'retrofit_${featureName}_remote_datasource.g.dart';
+part '@name@_api.g.dart';
 
-/// Retrofit $className API。
 @RestApi()
-abstract class Retrofit${className}Api {
-  /// 构造函数。
-  factory Retrofit${className}Api(Dio dio, {String baseUrl}) =
-      _Retrofit${className}Api;
-
-  /// 获取 $className 数据。
-  @GET('/$featureName')
-  Future<${className}Dto> get();
+// ignore: one_member_abstracts
+abstract class @Class@Api {
+  factory @Class@Api(Dio dio, {String? baseUrl}) = _@Class@Api;
+  @GET('/@name@')
+@authExtra@  Future<List<@Class@Dto>> getItems();
 }
+''',
+  'lib/data/@name@_repository.dart': '''
+import 'package:@pkg@/core/error/app_exception.dart';
+import 'package:@pkg@/core/error/failure.dart';
+import 'package:@pkg@/core/network/dio_ext.dart';
+import 'package:@pkg@/core/result/result.dart';
+import 'package:@pkg@/features/@name@/data/@name@_api.dart';
+import 'package:@pkg@/features/@name@/domain/entities/@name@_item.dart';
+import 'package:@pkg@/features/@name@/domain/repositories/@name@_repository.dart';
 
-/// Retrofit $className 远程数据源。
-final class Retrofit${className}RemoteDataSource
-    implements ${className}RemoteDataSource {
-  /// 构造函数。
-  const Retrofit${className}RemoteDataSource(this._api);
-
-  final Retrofit${className}Api _api;
-
+class @Class@RepositoryImpl implements @Class@Repository {
+  const @Class@RepositoryImpl(this.api);
+  final @Class@Api api;
   @override
-  Future<${className}Dto> get() {
-    return _api.get().asApi();
+  Future<Result<List<@Class@Item>>> getItems() async {
+    try {
+      final items = await api.getItems().asApi();
+      return Result.success(items.map((item) => item.toEntity()).toList());
+    } on AppException catch (error) {
+      return Result.failure(Failure.fromException(error));
+    }
   }
 }
+''',
+  'lib/application/@name@_providers.dart': '''
+import 'package:@pkg@/core/network/dio_client.dart';
+import 'package:@pkg@/features/@name@/data/@name@_api.dart';
+import 'package:@pkg@/features/@name@/data/@name@_repository.dart';
+import 'package:@pkg@/features/@name@/domain/repositories/@name@_repository.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-/// 默认 $className 远程数据源：Retrofit 写法，适合快速 REST CRUD。
-@Riverpod(keepAlive: true)
-${className}RemoteDataSource ${providerName}RemoteDataSource(Ref ref) {
-  return Retrofit${className}RemoteDataSource(
-    Retrofit${className}Api(ref.read(dioProvider)),
+part '@name@_providers.g.dart';
+
+@riverpod
+@Class@Repository @camel@Repository(Ref ref) => @Class@RepositoryImpl(@Class@Api(ref.watch(dioProvider)));
+''',
+  'lib/presentation/@name@_notifier.dart': r'''
+import 'package:@pkg@/core/result/result.dart';
+import 'package:@pkg@/features/@name@/application/@name@_providers.dart';
+import 'package:@pkg@/features/@name@/domain/entities/@name@_item.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part '@name@_notifier.g.dart';
+
+// Retry is an explicit user action; do not hide failures behind background calls.
+Duration? _noAutomaticRetry(int retryCount, Object error) => null;
+
+@Riverpod(retry: _noAutomaticRetry)
+class @Class@Notifier extends _$@Class@Notifier {
+  @override
+  Future<List<@Class@Item>> build() async {
+    final result = await ref.watch(@camel@RepositoryProvider).getItems();
+    switch (result) {
+      case Success(:final data): return data;
+      case FailureResult(:final failure):
+        // AsyncValue carries the existing localized Failure contract.
+        // ignore: only_throw_errors
+        throw failure;
+    }
+  }
+}
+''',
+  'lib/presentation/@name@_page.dart': '''
+import 'package:auto_route/auto_route.dart';
+import 'package:flutter/material.dart';
+import 'package:@pkg@/core/error/failure.dart';
+import 'package:@pkg@/core/extensions/build_context_ext.dart';
+import 'package:@pkg@/features/@name@/presentation/@name@_notifier.dart';
+import 'package:@pkg@/i18n/strings.g.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+@RoutePage()
+class @Class@Page extends ConsumerWidget {
+  const @Class@Page({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
+    appBar: AppBar(title: Text(context.t.@camel@.title)),
+    body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 960),
+      child: ref.watch(@camel@Provider).when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, stack) => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(error is Failure ? context.failureMessage(error) : context.t.errors.unknown),
+          FilledButton(onPressed: () => ref.invalidate(@camel@Provider), child: Text(context.t.common.retry)),
+        ])),
+        data: (items) => items.isEmpty ? Center(child: Text(context.t.common.empty)) :
+          ListView.builder(itemCount: items.length, itemBuilder: (context, index) =>
+            ListTile(key: ValueKey(items[index].id), title: Text(items[index].title))),
+      ),
+    )),
   );
 }
 ''',
-    'data/datasources/api_client_${featureName}_remote_datasource.dart': '''
-import 'package:flutter_arms/core/network/api_client.dart';
-import 'package:flutter_arms/core/network/api_request.dart';
-import 'package:flutter_arms/features/$featureName/data/datasources/${featureName}_remote_datasource.dart';
-import 'package:flutter_arms/features/$featureName/data/models/${featureName}_dto.dart';
+  'test/@name@_repository_test.dart': '''
+import 'package:@pkg@/features/@name@/data/@name@_api.dart';
+import 'package:@pkg@/features/@name@/data/@name@_repository.dart';
+import 'package:@pkg@/features/@name@/data/models/@name@_dto.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 
-/// ApiClient $className 远程数据源：适合学习或长期替换网络库。
-final class ApiClient${className}RemoteDataSource
-    implements ${className}RemoteDataSource {
-  /// 构造函数。
-  const ApiClient${className}RemoteDataSource(this._client);
-
-  final ApiClient _client;
-
-  @override
-  Future<${className}Dto> get() {
-    return _client.send(
-      const ApiRequest<${className}Dto>.get('/$featureName', decode: _decodeDto),
-    );
-  }
-
-  static ${className}Dto _decodeDto(Object? json) {
-    return ${className}Dto.fromJson(json! as Map<String, dynamic>);
-  }
+class _Api extends Mock implements @Class@Api {}
+void main() {
+  test('maps backend data and converts invalid responses to a failure', () async {
+    final api = _Api();
+    final repository = @Class@RepositoryImpl(api);
+    when(api.getItems).thenAnswer((_) async => [const @Class@Dto(id: '1', title: 'First')]);
+    final result = await repository.getItems();
+    expect(result.data!.single.title, 'First');
+    when(api.getItems).thenAnswer((_) async => throw const FormatException('Malformed response'));
+    expect((await repository.getItems()).isFailure, isTrue);
+  });
 }
 ''',
-    'data/datasources/api_client_${featureName}_remote_datasource_provider.dart':
-        '''
-import 'package:flutter_arms/core/network/dio_api_client.dart';
-import 'package:flutter_arms/features/$featureName/data/datasources/api_client_${featureName}_remote_datasource.dart';
-import 'package:flutter_arms/features/$featureName/data/datasources/${featureName}_remote_datasource.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
+  'test/@name@_page_test.dart': '''
+import 'dart:async';
 
-part 'api_client_${featureName}_remote_datasource_provider.g.dart';
-
-/// ApiClient $className 远程数据源依赖。
-@Riverpod(keepAlive: true)
-${className}RemoteDataSource ${providerName}ApiClientRemoteDataSource(Ref ref) {
-  return ApiClient${className}RemoteDataSource(ref.read(apiClientProvider));
-}
-''',
-    'data/models/${featureName}_dto.dart': '''
-import 'package:flutter_arms/features/$featureName/domain/entities/${featureName}_entity.dart';
-import 'package:freezed_annotation/freezed_annotation.dart';
-
-part '${featureName}_dto.freezed.dart';
-part '${featureName}_dto.g.dart';
-
-/// $className DTO。
-@freezed
-abstract class ${className}Dto with _\$${className}Dto {
-  /// 构造函数。
-  const factory ${className}Dto({
-    required String id,
-  }) = _${className}Dto;
-
-  /// JSON 反序列化。
-  factory ${className}Dto.fromJson(Map<String, dynamic> json) =>
-      _\$${className}DtoFromJson(json);
-}
-
-/// $className DTO 转换。
-extension ${className}DtoMapper on ${className}Dto {
-  /// 转换为实体。
-  ${className}Entity toEntity() {
-    return ${className}Entity(id: id);
-  }
-}
-''',
-    'data/repositories/${featureName}_repository_impl.dart': '''
-import 'package:flutter_arms/core/error/app_exception.dart';
-import 'package:flutter_arms/core/error/failure.dart';
-import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/$featureName/data/datasources/${featureName}_remote_datasource.dart';
-import 'package:flutter_arms/features/$featureName/data/datasources/retrofit_${featureName}_remote_datasource.dart';
-import 'package:flutter_arms/features/$featureName/data/models/${featureName}_dto.dart';
-import 'package:flutter_arms/features/$featureName/domain/entities/${featureName}_entity.dart';
-import 'package:flutter_arms/features/$featureName/domain/repositories/${featureName}_repository.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
-
-part '${featureName}_repository_impl.g.dart';
-
-/// $className 仓储实现。
-class ${className}RepositoryImpl implements ${className}Repository {
-  /// 构造函数。
-  const ${className}RepositoryImpl(this._remote);
-
-  final ${className}RemoteDataSource _remote;
-
-  @override
-  Future<Result<${className}Entity>> getData() async {
-    try {
-      final dto = await _remote.get();
-      return Result.success(dto.toEntity());
-    } on AppException catch (e) {
-      return Result.failure(Failure.fromException(e));
-    }
-  }
-}
-
-/// $className 仓储依赖注入。
-@Riverpod(keepAlive: true)
-${className}Repository ${providerName}Repository(Ref ref) {
-  return ${className}RepositoryImpl(ref.read(${providerName}RemoteDataSourceProvider));
-}
-''',
-
-    // --- Domain Layer ---
-    'domain/entities/${featureName}_entity.dart': '''
-/// $className 实体。
-class ${className}Entity {
-  /// 构造函数。
-  const ${className}Entity({required this.id});
-
-  /// ID。
-  final String id;
-}
-''',
-    'domain/repositories/${featureName}_repository.dart': '''
-import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/$featureName/domain/entities/${featureName}_entity.dart';
-
-/// $className 仓储接口。
-abstract interface class ${className}Repository {
-  /// 获取 $className 数据。
-  Future<Result<${className}Entity>> getData();
-}
-''',
-    'domain/usecases/get_${featureName}_usecase.dart': '''
-import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/$featureName/domain/entities/${featureName}_entity.dart';
-import 'package:flutter_arms/features/$featureName/domain/repositories/${featureName}_repository.dart';
-
-/// 获取 $className 用例。
-class Get${className}UseCase {
-  /// 构造函数。
-  const Get${className}UseCase(this._repository);
-
-  final ${className}Repository _repository;
-
-  /// 执行用例。
-  Future<Result<${className}Entity>> call() {
-    return _repository.getData();
-  }
-}
-''',
-
-    // --- Presentation Layer ---
-    'presentation/pages/${featureName}_page.dart': '''
-import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:@pkg@/core/error/failure.dart';
+import 'package:@pkg@/core/error/failure_code.dart';
+import 'package:@pkg@/core/result/result.dart';
+import 'package:@pkg@/features/@name@/application/@name@_providers.dart';
+import 'package:@pkg@/features/@name@/domain/entities/@name@_item.dart';
+import 'package:@pkg@/features/@name@/domain/repositories/@name@_repository.dart';
+import 'package:@pkg@/features/@name@/presentation/@name@_page.dart';
+import 'package:@pkg@/i18n/strings.g.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
 
-/// $className 页面。
-@RoutePage()
-class ${className}Page extends ConsumerWidget {
-  /// 构造函数。
-  const ${className}Page({super.key});
-
+class _Repository implements @Class@Repository {
+  int calls = 0;
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('$className')),
-      body: const Center(
-        child: Text('$className Page'),
-      ),
-    );
-  }
+  Future<Result<List<@Class@Item>>> getItems() async => ++calls == 1
+    ? const Result.failure(Failure(code: FailureCode.network))
+    : const Result.success([@Class@Item(id: '1', title: 'Recovered')]);
 }
-''',
-    'presentation/states/${featureName}_state.dart': '''
-import 'package:freezed_annotation/freezed_annotation.dart';
-
-part '${featureName}_state.freezed.dart';
-
-/// $className 页面状态。
-@freezed
-abstract class ${className}State with _\$${className}State {
-  /// 构造函数。
-  const factory ${className}State({
-    @Default(false) bool isLoading,
-  }) = _${className}State;
-}
-''',
-    'presentation/view_models/${featureName}_notifier.dart': '''
-import 'package:flutter_arms/features/$featureName/presentation/states/${featureName}_state.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
-
-part '${featureName}_notifier.g.dart';
-
-/// $className 页面状态管理。
-@riverpod
-class ${className}Notifier extends _\$${className}Notifier {
+class _PendingRepository implements @Class@Repository {
+  final response = Completer<Result<List<@Class@Item>>>();
   @override
-  ${className}State build() {
-    return const ${className}State();
-  }
+  Future<Result<List<@Class@Item>>> getItems() => response.future;
+}
+void main() {
+  testWidgets('page shows loading then an empty result without extra requests', (tester) async {
+    await LocaleSettings.setLocale(AppLocale.en);
+    final repository = _PendingRepository();
+    await tester.pumpWidget(ProviderScope(overrides: [@camel@RepositoryProvider.overrideWithValue(repository)],
+      child: TranslationProvider(child: const MaterialApp(home: @Class@Page()))));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    repository.response.complete(const Result.success([]));
+    await tester.pumpAndSettle();
+    expect(find.text(t.common.empty), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+  });
+  testWidgets('page loads and retries through its repository', (tester) async {
+    await LocaleSettings.setLocale(AppLocale.en);
+    final repository = _Repository();
+    await tester.pumpWidget(ProviderScope(overrides: [@camel@RepositoryProvider.overrideWithValue(repository)],
+      child: TranslationProvider(child: const MaterialApp(home: @Class@Page()))));
+    await tester.pumpAndSettle();
+    expect(repository.calls, 1);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Recovered'), findsOneWidget);
+    expect(repository.calls, 2);
+  });
 }
 ''',
-    'presentation/widgets/.gitkeep': '',
-  };
-
-  for (final entry in filesToCreate.entries) {
-    final filePath = 'lib/features/$featureName/${entry.key}';
-    final file = File(filePath);
-    file.parent.createSync(recursive: true);
-    if (entry.value.isNotEmpty) {
-      file.writeAsStringSync(entry.value);
-    } else {
-      file.createSync();
-    }
-  }
-
-  stdout.writeln('✅ 生成完成: lib/features/$featureName');
-  stdout.writeln('提示: 默认远程数据源使用 Retrofit；ApiClient 对照写法已一并生成。');
-  stdout.writeln('提示: 请运行 `tool/gen.sh` 生成 `.g.dart` 和 `.freezed.dart` 代码。');
-}
+};
+const _dartKeywords = {
+  'abstract',
+  'as',
+  'assert',
+  'async',
+  'await',
+  'base',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'covariant',
+  'default',
+  'deferred',
+  'do',
+  'dynamic',
+  'else',
+  'enum',
+  'export',
+  'extends',
+  'extension',
+  'external',
+  'factory',
+  'false',
+  'final',
+  'finally',
+  'for',
+  'Function',
+  'get',
+  'hide',
+  'if',
+  'implements',
+  'import',
+  'in',
+  'interface',
+  'is',
+  'late',
+  'library',
+  'mixin',
+  'new',
+  'null',
+  'of',
+  'on',
+  'operator',
+  'part',
+  'required',
+  'rethrow',
+  'return',
+  'sealed',
+  'set',
+  'show',
+  'static',
+  'super',
+  'switch',
+  'sync',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typedef',
+  'var',
+  'void',
+  'when',
+  'while',
+  'with',
+  'yield',
+};

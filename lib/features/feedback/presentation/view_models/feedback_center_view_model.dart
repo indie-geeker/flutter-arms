@@ -1,5 +1,5 @@
 import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/feedback/application/feedback_usecases.dart';
+import 'package:flutter_arms/features/feedback/application/feedback_providers.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/faq_item.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_ticket.dart';
 import 'package:flutter_arms/features/feedback/presentation/states/feedback_center_state.dart';
@@ -31,8 +31,8 @@ class FeedbackCenterViewModel extends _$FeedbackCenterViewModel {
     );
 
     try {
-      final faqRequest = ref.read(searchFaqsUseCaseProvider)(query);
-      final ticketRequest = ref.read(getFeedbackTicketsUseCaseProvider)();
+      final faqRequest = ref.read(feedbackRepositoryProvider).searchFaqs(query);
+      final ticketRequest = ref.read(feedbackRepositoryProvider).getTickets();
       await Future.wait<void>([
         _applyFaqResult(faqRequest, faqGeneration),
         _applyTicketResult(ticketRequest, ticketGeneration),
@@ -49,7 +49,9 @@ class FeedbackCenterViewModel extends _$FeedbackCenterViewModel {
     state = state.copyWith(query: query, isLoading: true, faqError: null);
 
     try {
-      final result = await ref.read(searchFaqsUseCaseProvider)(query);
+      final result = await ref
+          .read(feedbackRepositoryProvider)
+          .searchFaqs(query);
       if (!ref.mounted) {
         return;
       }

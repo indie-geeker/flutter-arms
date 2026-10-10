@@ -17,6 +17,7 @@ class AppConstants {
   static const String commonBoxName = 'app_common_box';
 
   /// 存储键。
+  static const String sessionKey = 'auth_session_v1';
   static const String cipherKey = 'cipher_key';
   static const String accessTokenKey = 'access_token';
   static const String refreshTokenKey = 'refresh_token';

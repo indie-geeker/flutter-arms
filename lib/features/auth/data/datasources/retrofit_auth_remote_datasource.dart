@@ -26,13 +26,14 @@ abstract class RetrofitAuthApi {
   Future<TokenModel> refreshToken(@Body() Map<String, dynamic> body);
 
   /// 获取当前用户。
+  @Extra({'requiresAuth': false})
   @GET('/auth/me')
-  Future<UserModel> me();
+  Future<UserModel> me(@Header('Authorization') String authorization);
 
   /// 登出。
   @Extra({'requiresAuth': false})
   @POST('/auth/logout')
-  Future<void> logout();
+  Future<void> logout(@Header('Authorization') String authorization);
 }
 
 /// Retrofit 认证远程数据源。
@@ -48,8 +49,8 @@ final class RetrofitAuthRemoteDataSource implements AuthRemoteDataSource {
   }
 
   @override
-  Future<UserModel> me() {
-    return _api.me().asApi();
+  Future<UserModel> me({required String accessToken}) {
+    return _api.me('Bearer $accessToken').asApi();
   }
 
   @override
@@ -58,8 +59,8 @@ final class RetrofitAuthRemoteDataSource implements AuthRemoteDataSource {
   }
 
   @override
-  Future<void> logout() {
-    return _api.logout().asApi();
+  Future<void> logout({required String accessToken}) {
+    return _api.logout('Bearer $accessToken').asApi();
   }
 }
 

@@ -79,14 +79,12 @@ class _ShowcasePageState extends State<ShowcasePage> {
     });
 
     result.when(
-      success:
-          (metrics) => AppDialog.showInfo(
-            'Loaded ${metrics.length} records',
-          ),
-      failure:
-          (_) => AppDialog.showError(
-            'Request failed and rendered an error state',
-          ),
+      success: (metrics) => AppDialog.showInfo(
+        'Loaded ${metrics.length} records',
+      ),
+      failure: (_) => AppDialog.showError(
+        'Request failed and rendered an error state',
+      ),
     );
   }
 

@@ -19,9 +19,6 @@ void main() {
   setUp(() {
     LocaleSettings.setLocaleSync(AppLocale.en);
     storage = _MockKvStorage();
-    when(() => storage.getAccessToken()).thenReturn(null);
-    when(() => storage.getRefreshToken()).thenReturn(null);
-    when(() => storage.getUserMap()).thenReturn(null);
     when(() => storage.getThemeMode()).thenReturn(ThemeMode.system);
     when(() => storage.getThemeSeedColor()).thenReturn(const Color(0xFF1D4ED8));
     when(() => storage.isOnboardingDone()).thenReturn(true);
@@ -117,16 +114,15 @@ void main() {
     AppDialog.showInfo('Keep this toast');
     final resultFuture = AppDialog.showCustom<int>(
       tag: 'typed-result-dialog',
-      builder:
-          (context, close) => AlertDialog(
-            title: const Text('Choose a value'),
-            actions: [
-              TextButton(
-                onPressed: () => close(7),
-                child: const Text('Use 7'),
-              ),
-            ],
+      builder: (context, close) => AlertDialog(
+        title: const Text('Choose a value'),
+        actions: [
+          TextButton(
+            onPressed: () => close(7),
+            child: const Text('Use 7'),
           ),
+        ],
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -152,16 +148,15 @@ void main() {
 
     final resultFuture = AppDialog.showCustom<int>(
       tag: 'typed-cancel-dialog',
-      builder:
-          (context, close) => AlertDialog(
-            title: const Text('Choose a value'),
-            actions: [
-              TextButton(
-                onPressed: close,
-                child: const Text('Cancel'),
-              ),
-            ],
+      builder: (context, close) => AlertDialog(
+        title: const Text('Choose a value'),
+        actions: [
+          TextButton(
+            onPressed: close,
+            child: const Text('Cancel'),
           ),
+        ],
+      ),
     );
     await tester.pumpAndSettle();
 

@@ -1,10 +1,13 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter_arms/core/logger/app_log.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Riverpod 全局观察器。
 final class AppProviderObserver extends ProviderObserver {
   /// 构造函数。
-  const AppProviderObserver();
+  const AppProviderObserver({this.logger});
+
+  final AppLog? logger;
 
   @override
   void didAddProvider(
@@ -14,7 +17,7 @@ final class AppProviderObserver extends ProviderObserver {
     if (kDebugMode) {
       debugPrint(
         '[Provider+] ${context.provider.name ?? context.provider.runtimeType} '
-        '= $value',
+        'initialized',
       );
     }
     super.didAddProvider(context, value);
@@ -29,7 +32,7 @@ final class AppProviderObserver extends ProviderObserver {
     if (kDebugMode) {
       debugPrint(
         '[Provider] ${context.provider.name ?? context.provider.runtimeType} '
-        '$previousValue -> $newValue',
+        'updated',
       );
     }
     super.didUpdateProvider(context, previousValue, newValue);
@@ -51,10 +54,11 @@ final class AppProviderObserver extends ProviderObserver {
     Object error,
     StackTrace stackTrace,
   ) {
+    logger?.handle(error, stackTrace, 'ProviderFailure');
     if (kDebugMode) {
       debugPrint(
         '[Provider!] ${context.provider.name ?? context.provider.runtimeType} '
-        'failed: $error',
+        'failed (${error.runtimeType})',
       );
     }
     super.providerDidFail(context, error, stackTrace);

@@ -61,3 +61,6 @@ app.*.map.json
 # Environment files with real values (commit only *.example.json)
 /env/*.json
 !/env/*.example.json
+
+# FVM Version Cache
+.fvm/

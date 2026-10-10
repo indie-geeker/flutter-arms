@@ -49,21 +49,18 @@ class ProfilePage extends ConsumerWidget {
                 _AppearanceSection(
                   themeState: themeState,
                   presetColors: kPresetSeedColors,
-                  onThemeModeChanged:
-                      (mode) => ref
-                          .read(themeNotifierProvider.notifier)
-                          .setThemeMode(mode),
-                  onColorSelected:
-                      (color) => ref
-                          .read(themeNotifierProvider.notifier)
-                          .setSeedColor(color),
+                  onThemeModeChanged: (mode) => ref
+                      .read(themeNotifierProvider.notifier)
+                      .setThemeMode(mode),
+                  onColorSelected: (color) => ref
+                      .read(themeNotifierProvider.notifier)
+                      .setSeedColor(color),
                 ),
                 const SizedBox(height: 16),
                 _GeneralSection(
                   currentLocale: currentLocale,
-                  onLocaleChanged:
-                      (locale) =>
-                          ref.read(localeProvider.notifier).setLocale(locale),
+                  onLocaleChanged: (locale) =>
+                      ref.read(localeProvider.notifier).setLocale(locale),
                 ),
                 const SizedBox(height: 16),
                 const _SupportSection(),
@@ -74,7 +71,12 @@ class ProfilePage extends ConsumerWidget {
                 const SizedBox(height: 24),
                 _LogoutAction(
                   onPressed: () async {
-                    await ref.read(authProvider.notifier).logout();
+                    try {
+                      await ref.read(authProvider.notifier).logout();
+                    } on Object {
+                      // SessionRecoveryNotice owns local persistence failure UI.
+                      return;
+                    }
                     if (context.mounted) {
                       await context.router.root.replaceAll(
                         [const LoginRoute()],
@@ -112,10 +114,16 @@ class _AccountSummaryCard extends ConsumerWidget {
       child: Row(
         children: [
           GestureDetector(
-            onLongPress:
-                isDevFlavor
-                    ? () => ref.read(devLogViewerProvider).open(context)
-                    : null,
+            onLongPress: isDevFlavor
+                ? () {
+                    final page = ref.read(devLogPageProvider);
+                    if (page != null) {
+                      Navigator.of(
+                        context,
+                      ).push(MaterialPageRoute<void>(builder: page));
+                    }
+                  }
+                : null,
             child: CircleAvatar(
               radius: 32,
               backgroundColor: colors.primaryContainer,
@@ -206,26 +214,23 @@ class _AppearanceSection extends StatelessWidget {
                     ButtonSegment(
                       value: ThemeMode.light,
                       label: Text(t.light),
-                      icon:
-                          showIcons
-                              ? const Icon(Icons.light_mode_outlined)
-                              : null,
+                      icon: showIcons
+                          ? const Icon(Icons.light_mode_outlined)
+                          : null,
                     ),
                     ButtonSegment(
                       value: ThemeMode.system,
                       label: Text(t.system),
-                      icon:
-                          showIcons
-                              ? const Icon(Icons.brightness_auto_outlined)
-                              : null,
+                      icon: showIcons
+                          ? const Icon(Icons.brightness_auto_outlined)
+                          : null,
                     ),
                     ButtonSegment(
                       value: ThemeMode.dark,
                       label: Text(t.dark),
-                      icon:
-                          showIcons
-                              ? const Icon(Icons.dark_mode_outlined)
-                              : null,
+                      icon: showIcons
+                          ? const Icon(Icons.dark_mode_outlined)
+                          : null,
                     ),
                   ],
                   selected: {themeState.mode},
@@ -234,8 +239,8 @@ class _AppearanceSection extends StatelessWidget {
                       Size.fromHeight(48),
                     ),
                   ),
-                  onSelectionChanged:
-                      (selected) => onThemeModeChanged(selected.first),
+                  onSelectionChanged: (selected) =>
+                      onThemeModeChanged(selected.first),
                 ),
               );
             },
@@ -310,7 +315,9 @@ class _ColorChoice extends StatelessWidget {
             customBorder: const CircleBorder(),
             child: Center(
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
                 width: 40,
                 height: 40,
                 padding: const EdgeInsets.all(3),
@@ -326,14 +333,13 @@ class _ColorChoice extends StatelessWidget {
                     color: color,
                     shape: BoxShape.circle,
                   ),
-                  child:
-                      isSelected
-                          ? const Icon(
-                            Icons.check,
-                            color: Colors.white,
-                            size: 18,
-                          )
-                          : null,
+                  child: isSelected
+                      ? const Icon(
+                          Icons.check,
+                          color: Colors.white,
+                          size: 18,
+                        )
+                      : null,
                 ),
               ),
             ),
@@ -406,31 +412,29 @@ class _CustomColorChoice extends StatelessWidget {
       bindToWidget: context,
       builder: (context, close) {
         return StatefulBuilder(
-          builder:
-              (context, setState) => AlertDialog(
-                title: Text(label),
-                content: SingleChildScrollView(
-                  child: MaterialPicker(
-                    pickerColor: pickerColor,
-                    onColorChanged:
-                        (color) => setState(() => pickerColor = color),
-                  ),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => unawaited(close()),
-                    child: Text(
-                      MaterialLocalizations.of(context).cancelButtonLabel,
-                    ),
-                  ),
-                  FilledButton(
-                    onPressed: () => unawaited(close(pickerColor)),
-                    child: Text(
-                      MaterialLocalizations.of(context).okButtonLabel,
-                    ),
-                  ),
-                ],
+          builder: (context, setState) => AlertDialog(
+            title: Text(label),
+            content: SingleChildScrollView(
+              child: MaterialPicker(
+                pickerColor: pickerColor,
+                onColorChanged: (color) => setState(() => pickerColor = color),
               ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => unawaited(close()),
+                child: Text(
+                  MaterialLocalizations.of(context).cancelButtonLabel,
+                ),
+              ),
+              FilledButton(
+                onPressed: () => unawaited(close(pickerColor)),
+                child: Text(
+                  MaterialLocalizations.of(context).okButtonLabel,
+                ),
+              ),
+            ],
+          ),
         );
       },
     );

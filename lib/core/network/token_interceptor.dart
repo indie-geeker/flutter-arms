@@ -1,48 +1,57 @@
-import 'dart:async';
-
 import 'package:dio/dio.dart';
+import 'package:flutter_arms/core/auth/auth_token_refresher.dart';
 
-/// Token 注入与自动刷新拦截器。
+/// Injects credentials and retries at most once within the original session.
 class TokenInterceptor extends Interceptor {
-  /// 构造函数。
-  TokenInterceptor({
-    required Future<String?> Function() accessTokenProvider,
-    required Future<String?> Function() refreshTokenProvider,
-    required Future<bool> Function(String refreshToken) refreshAction,
-    required Dio retryDio,
-  }) : _accessTokenProvider = accessTokenProvider,
-       _refreshTokenProvider = refreshTokenProvider,
-       _refreshAction = refreshAction,
-       _retryDio = retryDio;
+  TokenInterceptor({required this._session, required this._retryDio});
 
-  final Future<String?> Function() _accessTokenProvider;
-  final Future<String?> Function() _refreshTokenProvider;
-  final Future<bool> Function(String refreshToken) _refreshAction;
+  final AuthTokenRefresher _session;
   final Dio _retryDio;
+  final _refreshes = <int, Future<TokenRefreshResult>>{};
+  static const _revisionKey = 'sessionRevision';
+  static const _retryKey = 'authRetried';
 
-  bool _isRefreshing = false;
-  final List<Completer<void>> _waitQueue = <Completer<void>>[];
+  bool _requiresAuth(RequestOptions options) =>
+      options.extra['requiresAuth'] != false;
+  bool _isCurrent(RequestOptions options) =>
+      options.extra[_revisionKey] == _session.revision;
 
-  bool _requiresAuth(RequestOptions options) {
-    return options.extra['requiresAuth'] != false;
-  }
+  DioException _superseded(RequestOptions options) => DioException(
+    requestOptions: options,
+    type: DioExceptionType.cancel,
+    message: 'Session changed',
+  );
 
   @override
-  Future<void> onRequest(
-    RequestOptions options,
-    RequestInterceptorHandler handler,
-  ) async {
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     if (!_requiresAuth(options)) {
       handler.next(options);
       return;
     }
-
-    final token = await _accessTokenProvider();
+    if (options.extra[_retryKey] == true && !_isCurrent(options)) {
+      handler.reject(_superseded(options));
+      return;
+    }
+    options.extra[_revisionKey] = _session.revision;
+    final token = _session.accessToken;
+    options.headers.remove('Authorization');
     if (token != null && token.isNotEmpty) {
       options.headers['Authorization'] = 'Bearer $token';
     }
-
     handler.next(options);
+  }
+
+  @override
+  void onResponse(
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) {
+    if (_requiresAuth(response.requestOptions) &&
+        !_isCurrent(response.requestOptions)) {
+      handler.reject(_superseded(response.requestOptions));
+      return;
+    }
+    handler.next(response);
   }
 
   @override
@@ -50,85 +59,78 @@ class TokenInterceptor extends Interceptor {
     DioException err,
     ErrorInterceptorHandler handler,
   ) async {
-    final statusCode = err.response?.statusCode;
-    final alreadyRetried = err.requestOptions.extra['retried'] == true;
-
-    if (statusCode != 401 ||
-        alreadyRetried ||
-        !_requiresAuth(err.requestOptions)) {
-      handler.next(err);
+    final error = err;
+    final options = error.requestOptions;
+    if (!_requiresAuth(options) || error.response?.statusCode != 401) {
+      handler.next(error);
       return;
     }
-
-    final refreshToken = await _refreshTokenProvider();
-    if (refreshToken == null || refreshToken.isEmpty) {
-      handler.next(err);
+    if (!_isCurrent(options)) {
+      handler.next(_superseded(options));
       return;
     }
-
-    if (_isRefreshing) {
-      final completer = Completer<void>();
-      _waitQueue.add(completer);
+    final revision = _session.revision;
+    if (options.extra[_retryKey] == true || _session.refreshToken == null) {
       try {
-        await completer.future;
+        await _session.invalidate(revision);
       } on Object {
-        handler.next(err);
-        return;
+        // The session owner exposes persistent cleanup failure; finish this request.
       }
-      await _retryRequest(err, handler);
+      handler.next(error);
       return;
     }
 
-    _isRefreshing = true;
-    var refreshSuccess = false;
-    Object? refreshError;
+    // An older request may receive its 401 after another request already refreshed.
+    final currentToken = _session.accessToken;
+    if (currentToken != null &&
+        options.headers['Authorization'] != 'Bearer $currentToken') {
+      await _retry(options, handler);
+      return;
+    }
+
+    final pending = _refreshes.putIfAbsent(
+      revision,
+      () => _session.refresh(revision),
+    );
+    TokenRefreshResult result;
     try {
-      refreshSuccess = await _refreshAction(refreshToken);
-    } on Object catch (e) {
-      refreshError = e;
+      result = await pending;
+    } on Object {
+      result = TokenRefreshResult.unavailable;
     } finally {
-      _isRefreshing = false;
-    }
-
-    final queued = List<Completer<void>>.from(_waitQueue);
-    _waitQueue.clear();
-    for (final completer in queued) {
-      if (completer.isCompleted) {
-        continue;
-      }
-      if (refreshSuccess) {
-        completer.complete();
-      } else {
-        completer.completeError(refreshError ?? err);
+      if (identical(_refreshes[revision], pending)) {
+        final _ = _refreshes.remove(revision);
       }
     }
 
-    if (!refreshSuccess) {
-      handler.next(err);
-      return;
+    if (result == TokenRefreshResult.refreshed && _isCurrent(options)) {
+      await _retry(options, handler);
+    } else if (result == TokenRefreshResult.superseded ||
+        !_isCurrent(options)) {
+      handler.next(_superseded(options));
+    } else {
+      handler.next(error);
     }
-
-    await _retryRequest(err, handler);
   }
 
-  Future<void> _retryRequest(
-    DioException err,
+  Future<void> _retry(
+    RequestOptions options,
     ErrorInterceptorHandler handler,
   ) async {
-    final options = err.requestOptions;
-    options.extra = <String, dynamic>{...options.extra, 'retried': true};
-    if (_requiresAuth(options)) {
-      final token = await _accessTokenProvider();
-      if (token != null && token.isNotEmpty) {
-        options.headers['Authorization'] = 'Bearer $token';
-      }
-    }
-
+    options.extra[_retryKey] = true;
     try {
       final response = await _retryDio.fetch<dynamic>(options);
-      handler.resolve(response);
+      if (_isCurrent(options)) {
+        handler.resolve(response);
+      } else {
+        handler.next(_superseded(options));
+      }
     } on DioException catch (error) {
       handler.next(error);
+    } on Object {
+      handler.next(
+        DioException(requestOptions: options, message: 'Retry failed'),
+      );
     }
   }
 }

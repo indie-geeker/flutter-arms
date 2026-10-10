@@ -1,7 +1,7 @@
 import 'package:flutter_arms/core/error/failure.dart';
 import 'package:flutter_arms/core/error/failure_code.dart';
 import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/feedback/application/feedback_usecases.dart';
+import 'package:flutter_arms/features/feedback/application/feedback_providers.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_draft.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_ticket.dart';
 import 'package:flutter_arms/features/feedback/presentation/states/submit_feedback_state.dart';
@@ -57,7 +57,7 @@ class SubmitFeedbackViewModel extends _$SubmitFeedbackViewModel {
 
   Future<Result<FeedbackTicket>> _performSubmit(FeedbackDraft draft) async {
     try {
-      final result = await ref.read(submitFeedbackUseCaseProvider)(draft);
+      final result = await ref.read(feedbackRepositoryProvider).submit(draft);
       if (ref.mounted) {
         switch (result) {
           case Success<FeedbackTicket>():

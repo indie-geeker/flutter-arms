@@ -3,7 +3,8 @@
 set -euo pipefail
 
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+source "$ROOT_DIR/tool/_sdk.sh"
 cd "$ROOT_DIR"
 
-echo "[format] dart format ."
-dart format --set-exit-if-changed .
+echo "[format] dart format lib test integration_test tool"
+"${DART_CMD[@]}" format --output=none --set-exit-if-changed lib test integration_test tool

@@ -14,15 +14,14 @@ void main() {
   late Dio dio;
 
   setUp(() {
-    dio =
-        Dio(BaseOptions(baseUrl: 'https://example.invalid'))
-          // Mock 首位 -> reject(err, true) 触发 ApiInterceptor.onError；
-          // 否则 "following" 为空，DioException 不会被映射成 AppException。
-          ..interceptors.add(
-            // 覆盖生产默认的 300ms，消除测试等待时间。
-            MockApiInterceptor(latency: Duration.zero),
-          )
-          ..interceptors.add(const ApiInterceptor());
+    dio = Dio(BaseOptions(baseUrl: 'https://example.invalid'))
+      // Mock 首位 -> reject(err, true) 触发 ApiInterceptor.onError；
+      // 否则 "following" 为空，DioException 不会被映射成 AppException。
+      ..interceptors.add(
+        // 覆盖生产默认的 300ms，消除测试等待时间。
+        MockApiInterceptor(latency: Duration.zero),
+      )
+      ..interceptors.add(const ApiInterceptor());
   });
 
   group('MockApiInterceptor', () {
@@ -105,14 +104,13 @@ void main() {
         final response = await dio.get<List<dynamic>>('/feedback/faqs');
 
         expect(response.statusCode, 200);
-        final faqs =
-            response.data!
-                .map(
-                  (json) => FaqItemModel.fromJson(
-                    Map<String, dynamic>.from(json as Map),
-                  ),
-                )
-                .toList();
+        final faqs = response.data!
+            .map(
+              (json) => FaqItemModel.fromJson(
+                Map<String, dynamic>.from(json as Map),
+              ),
+            )
+            .toList();
         expect(
           faqs.map((faq) => faq.id),
           <String>['faq-submit', 'faq-history', 'faq-data'],
@@ -153,14 +151,13 @@ void main() {
         final response = await dio.get<List<dynamic>>('/feedback');
 
         expect(response.statusCode, 200);
-        final tickets =
-            response.data!
-                .map(
-                  (json) => FeedbackTicketModel.fromJson(
-                    Map<String, dynamic>.from(json as Map),
-                  ),
-                )
-                .toList();
+        final tickets = response.data!
+            .map(
+              (json) => FeedbackTicketModel.fromJson(
+                Map<String, dynamic>.from(json as Map),
+              ),
+            )
+            .toList();
         expect(tickets.map((ticket) => ticket.id), <String>[
           'feedback-1002',
           'feedback-1001',
@@ -246,12 +243,11 @@ void main() {
           final firstId = await submit(dio, 'First report');
           final secondId = await submit(dio, 'Second report');
 
-          final otherDio =
-              Dio(BaseOptions(baseUrl: 'https://example.invalid'))
-                ..interceptors.add(
-                  MockApiInterceptor(latency: Duration.zero),
-                )
-                ..interceptors.add(const ApiInterceptor());
+          final otherDio = Dio(BaseOptions(baseUrl: 'https://example.invalid'))
+            ..interceptors.add(
+              MockApiInterceptor(latency: Duration.zero),
+            )
+            ..interceptors.add(const ApiInterceptor());
           addTearDown(() => otherDio.close(force: true));
           final otherFirstId = await submit(otherDio, 'Independent report');
 
@@ -297,14 +293,13 @@ void main() {
           );
 
           final listResponse = await dio.get<List<dynamic>>('/feedback');
-          final tickets =
-              listResponse.data!
-                  .map(
-                    (json) => FeedbackTicketModel.fromJson(
-                      Map<String, dynamic>.from(json as Map),
-                    ),
-                  )
-                  .toList();
+          final tickets = listResponse.data!
+              .map(
+                (json) => FeedbackTicketModel.fromJson(
+                  Map<String, dynamic>.from(json as Map),
+                ),
+              )
+              .toList();
 
           expect(tickets, hasLength(3));
           expect(tickets.first, submitted);

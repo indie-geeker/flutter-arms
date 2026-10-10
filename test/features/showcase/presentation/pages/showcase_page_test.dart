@@ -1,24 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_arms/features/showcase/presentation/pages/showcase_page.dart';
+import 'package:flutter_arms/i18n/strings.g.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../../helpers/super_overlay_test_app.dart';
 
 Widget _buildTestApp() {
-  return const SuperOverlayTestApp(
-    home: ShowcasePage(),
+  return TranslationProvider(
+    child: const SuperOverlayTestApp(home: ShowcasePage()),
   );
 }
 
 Widget _buildSwitchableTestApp(ValueNotifier<bool> showPage) {
-  return SuperOverlayTestApp(
-    home: ValueListenableBuilder<bool>(
-      valueListenable: showPage,
-      builder:
-          (_, visible, _) =>
-              visible
-                  ? const ShowcasePage()
-                  : const Scaffold(body: Center(child: Text('Page left'))),
+  return TranslationProvider(
+    child: SuperOverlayTestApp(
+      home: ValueListenableBuilder<bool>(
+        valueListenable: showPage,
+        builder: (_, visible, _) => visible
+            ? const ShowcasePage()
+            : const Scaffold(body: Center(child: Text('Page left'))),
+      ),
     ),
   );
 }

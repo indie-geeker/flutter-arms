@@ -3,17 +3,14 @@ import 'dart:async';
 import 'package:flutter_arms/core/error/failure.dart';
 import 'package:flutter_arms/core/error/failure_code.dart';
 import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/feedback/application/feedback_usecases.dart';
+import 'package:flutter_arms/features/feedback/application/feedback_providers.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_draft.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_ticket.dart';
-import 'package:flutter_arms/features/feedback/domain/usecases/get_feedback_ticket_usecase.dart';
+import 'package:flutter_arms/features/feedback/domain/repositories/feedback_repository.dart';
 import 'package:flutter_arms/features/feedback/presentation/view_models/feedback_detail_view_model.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-
-class _MockGetFeedbackTicketUseCase extends Mock
-    implements GetFeedbackTicketUseCase {}
 
 FeedbackTicket _ticket({
   String id = 'ticket-1',
@@ -26,17 +23,19 @@ FeedbackTicket _ticket({
   createdAt: DateTime.utc(2026, 7, 16, 12),
 );
 
+class _MockFeedbackRepository extends Mock implements FeedbackRepository {}
+
 void main() {
-  late _MockGetFeedbackTicketUseCase getTicket;
+  late _MockFeedbackRepository repository;
 
   setUp(() {
-    getTicket = _MockGetFeedbackTicketUseCase();
+    repository = _MockFeedbackRepository();
   });
 
   ProviderContainer createContainer() {
     final container = ProviderContainer(
       overrides: [
-        getFeedbackTicketUseCaseProvider.overrideWithValue(getTicket),
+        feedbackRepositoryProvider.overrideWithValue(repository),
       ],
     );
     addTearDown(container.dispose);
@@ -52,12 +51,14 @@ void main() {
     expect(state.ticket, isNull);
     expect(state.isLoading, isFalse);
     expect(state.error, isNull);
-    verifyNever(() => getTicket(any()));
+    verifyNever(() => repository.getTicket(any()));
   });
 
   test('load exposes loading then the requested ticket', () async {
     final completer = Completer<Result<FeedbackTicket>>();
-    when(() => getTicket('ticket-1')).thenAnswer((_) => completer.future);
+    when(
+      () => repository.getTicket('ticket-1'),
+    ).thenAnswer((_) => completer.future);
     final ticket = _ticket();
     final container = createContainer();
     final provider = feedbackDetailViewModelProvider('ticket-1');
@@ -68,7 +69,7 @@ void main() {
 
     expect(container.read(provider).isLoading, isTrue);
     expect(container.read(provider).error, isNull);
-    verify(() => getTicket('ticket-1')).called(1);
+    verify(() => repository.getTicket('ticket-1')).called(1);
 
     completer.complete(Result<FeedbackTicket>.success(ticket));
     await loadFuture;
@@ -87,7 +88,7 @@ void main() {
       detail: 'Feedback service unavailable',
     );
     when(
-      () => getTicket('ticket-1'),
+      () => repository.getTicket('ticket-1'),
     ).thenAnswer(
       (_) async => Result<FeedbackTicket>.success(existing),
     );
@@ -98,7 +99,7 @@ void main() {
     await notifier.load();
 
     when(
-      () => getTicket('ticket-1'),
+      () => repository.getTicket('ticket-1'),
     ).thenAnswer(
       (_) async => const Result<FeedbackTicket>.failure(failure),
     );
@@ -110,7 +111,7 @@ void main() {
     expect(state.error, same(failure));
 
     when(
-      () => getTicket('ticket-1'),
+      () => repository.getTicket('ticket-1'),
     ).thenAnswer(
       (_) async => Result<FeedbackTicket>.success(refreshed),
     );
@@ -120,14 +121,14 @@ void main() {
     expect(state.ticket, refreshed);
     expect(state.isLoading, isFalse);
     expect(state.error, isNull);
-    verify(() => getTicket('ticket-1')).called(3);
+    verify(() => repository.getTicket('ticket-1')).called(3);
   });
 
   test('an older load cannot overwrite a newer retry', () async {
     final first = Completer<Result<FeedbackTicket>>();
     final second = Completer<Result<FeedbackTicket>>();
     var requestCount = 0;
-    when(() => getTicket('ticket-1')).thenAnswer((_) {
+    when(() => repository.getTicket('ticket-1')).thenAnswer((_) {
       requestCount += 1;
       return requestCount == 1 ? first.future : second.future;
     });
@@ -150,12 +151,14 @@ void main() {
     expect(state.ticket, latestTicket);
     expect(state.isLoading, isFalse);
     expect(state.error, isNull);
-    verify(() => getTicket('ticket-1')).called(2);
+    verify(() => repository.getTicket('ticket-1')).called(2);
   });
 
   test('completion after auto-dispose does not access state or ref', () async {
     final completer = Completer<Result<FeedbackTicket>>();
-    when(() => getTicket('ticket-1')).thenAnswer((_) => completer.future);
+    when(
+      () => repository.getTicket('ticket-1'),
+    ).thenAnswer((_) => completer.future);
     final container = createContainer();
     final provider = feedbackDetailViewModelProvider('ticket-1');
     final subscription = container.listen(

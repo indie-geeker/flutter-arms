@@ -23,7 +23,7 @@ class _SplashPageState extends ConsumerState<SplashPage> {
   @override
   void initState() {
     super.initState();
-    Future<void>.microtask(_checkLoginFlow);
+    unawaited(Future<void>.microtask(_checkLoginFlow));
   }
 
   Future<void> _checkLoginFlow() async {

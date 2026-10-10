@@ -27,18 +27,46 @@ void main() {
     when(() => mockKvStorage.markOnboardingDone()).thenAnswer((_) async {});
   });
 
-  Future<void> pumpOnboarding(WidgetTester tester) async {
+  Future<void> pumpOnboarding(
+    WidgetTester tester, {
+    bool disableAnimations = false,
+  }) async {
     await tester.pumpWidget(
       TranslationProvider(
         child: ProviderScope(
           overrides: [kvStorageProvider.overrideWithValue(mockKvStorage)],
-          child: MaterialApp.router(routerConfig: _TestRouter().config()),
+          child: MaterialApp.router(
+            routerConfig: _TestRouter().config(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                disableAnimations: disableAnimations,
+              ),
+              child: child!,
+            ),
+          ),
         ),
       ),
     );
 
     await tester.pumpAndSettle();
   }
+
+  testWidgets('reduced motion advances immediately without dot animation', (
+    tester,
+  ) async {
+    await pumpOnboarding(tester, disableAnimations: true);
+    await tester.tap(find.text('Next'));
+    await tester.pump();
+
+    final pageView = tester.widget<PageView>(find.byType(PageView));
+    expect(pageView.controller!.page, 1);
+    expect(find.text('Easy to change'), findsOneWidget);
+    for (final dot in tester.widgetList<AnimatedContainer>(
+      find.byType(AnimatedContainer),
+    )) {
+      expect(dot.duration, Duration.zero);
+    }
+  });
 
   testWidgets('swipe changes the visible slide', (tester) async {
     await pumpOnboarding(tester);
@@ -48,7 +76,7 @@ void main() {
     await tester.drag(find.byType(PageView), const Offset(-400, 0));
     await tester.pumpAndSettle();
 
-    expect(find.text('Clean Architecture + MVVM'), findsOneWidget);
+    expect(find.text('Easy to change'), findsOneWidget);
   });
 
   testWidgets('shows start cta on the last slide', (tester) async {

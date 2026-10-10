@@ -67,46 +67,43 @@ class _FeedbackCenterPageState extends ConsumerState<FeedbackCenterPage> {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
-            child:
-                state.isLoading && !hasData
-                    ? const Center(child: CircularProgressIndicator())
-                    : ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                      children: [
-                        if (state.isLoading) ...[
-                          const LinearProgressIndicator(),
-                          const SizedBox(height: 16),
-                        ],
-                        if (state.error case final failure?) ...[
-                          _ErrorBanner(
-                            message: context.failureMessage(failure),
-                            onRetry:
-                                () => unawaited(
-                                  ref
-                                      .read(
-                                        feedbackCenterViewModelProvider
-                                            .notifier,
-                                      )
-                                      .retry(),
-                                ),
-                          ),
-                          const SizedBox(height: 16),
-                        ],
-                        _FeedbackIntro(
-                          controller: _searchController,
-                          onSearch: _search,
-                        ),
-                        const SizedBox(height: 20),
-                        FaqSection(faqs: state.faqs),
-                        const SizedBox(height: 20),
-                        _SubmitFeedbackAction(onTap: _openSubmit),
-                        const SizedBox(height: 20),
-                        FeedbackHistorySection(
-                          tickets: state.tickets,
-                          onTicketTap: _openTicket,
-                        ),
+            child: state.isLoading && !hasData
+                ? const Center(child: CircularProgressIndicator())
+                : ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                    children: [
+                      if (state.isLoading) ...[
+                        const LinearProgressIndicator(),
+                        const SizedBox(height: 16),
                       ],
-                    ),
+                      if (state.error case final failure?) ...[
+                        _ErrorBanner(
+                          message: context.failureMessage(failure),
+                          onRetry: () => unawaited(
+                            ref
+                                .read(
+                                  feedbackCenterViewModelProvider.notifier,
+                                )
+                                .retry(),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      _FeedbackIntro(
+                        controller: _searchController,
+                        onSearch: _search,
+                      ),
+                      const SizedBox(height: 20),
+                      FaqSection(faqs: state.faqs),
+                      const SizedBox(height: 20),
+                      _SubmitFeedbackAction(onTap: _openSubmit),
+                      const SizedBox(height: 20),
+                      FeedbackHistorySection(
+                        tickets: state.tickets,
+                        onTicketTap: _openTicket,
+                      ),
+                    ],
+                  ),
           ),
         ),
       ),
@@ -249,22 +246,24 @@ class _SubmitFeedbackAction extends StatelessWidget {
                       children: [
                         Text(
                           strings.submitCta,
-                          style: Theme.of(
-                            context,
-                          ).textTheme.titleMedium?.copyWith(
-                            color: colors.onPrimary,
-                            fontWeight: FontWeight.w800,
-                          ),
+                          style:
+                              Theme.of(
+                                context,
+                              ).textTheme.titleMedium?.copyWith(
+                                color: colors.onPrimary,
+                                fontWeight: FontWeight.w800,
+                              ),
                         ),
                         const SizedBox(height: 3),
                         Text(
                           strings.submitCtaSubtitle,
-                          style: Theme.of(
-                            context,
-                          ).textTheme.bodySmall?.copyWith(
-                            height: 1.35,
-                            color: colors.onPrimary.withValues(alpha: 0.82),
-                          ),
+                          style:
+                              Theme.of(
+                                context,
+                              ).textTheme.bodySmall?.copyWith(
+                                height: 1.35,
+                                color: colors.onPrimary.withValues(alpha: 0.82),
+                              ),
                         ),
                       ],
                     ),

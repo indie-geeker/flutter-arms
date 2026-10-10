@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_arms/i18n/strings.g.dart';
 
 /// 错误态组件。
 class ErrorStateWidget extends StatelessWidget {
@@ -34,7 +35,10 @@ class ErrorStateWidget extends StatelessWidget {
           Text(message),
           if (onRetry != null) ...<Widget>[
             const SizedBox(height: 12),
-            OutlinedButton(onPressed: onRetry, child: const Text('重试')),
+            OutlinedButton(
+              onPressed: onRetry,
+              child: Text(context.t.common.retry),
+            ),
           ],
         ],
       ),

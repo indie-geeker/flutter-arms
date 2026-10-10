@@ -1,146 +1,123 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_arms/app/app.dart';
 import 'package:flutter_arms/app/app_env.dart';
-import 'package:flutter_arms/core/result/result.dart';
 import 'package:flutter_arms/core/storage/kv_storage.dart';
-import 'package:flutter_arms/features/auth/application/auth_usecases.dart';
-import 'package:flutter_arms/features/auth/domain/entities/user.dart';
-import 'package:flutter_arms/features/auth/domain/usecases/login_usecase.dart';
-import 'package:flutter_arms/features/auth/domain/usecases/logout_usecase.dart';
-import 'package:flutter_arms/features/auth/presentation/view_models/auth_notifier.dart';
+import 'package:flutter_arms/features/auth/application/auth_providers.dart';
+import 'package:flutter_arms/features/auth/data/datasources/retrofit_auth_remote_datasource.dart';
+import 'package:flutter_arms/features/home/presentation/pages/home_tab_page.dart';
 import 'package:flutter_arms/i18n/strings.g.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockKvStorage extends Mock implements KvStorage {}
-
-class _MockLoginUseCase extends Mock implements LoginUseCase {}
-
-class _MockLogoutUseCase extends Mock implements LogoutUseCase {}
+import '../helpers/auth_harness.dart';
 
 void main() {
-  late _MockKvStorage storage;
-  late _MockLoginUseCase loginUseCase;
-  late _MockLogoutUseCase logoutUseCase;
-
+  late MemoryAuthStorage storage;
+  late MockAuthRemote remote;
   setUp(() {
     LocaleSettings.setLocaleSync(AppLocale.en);
-    storage = _MockKvStorage();
-    loginUseCase = _MockLoginUseCase();
-    logoutUseCase = _MockLogoutUseCase();
-
-    when(storage.getThemeMode).thenReturn(ThemeMode.system);
-    when(storage.getThemeSeedColor).thenReturn(const Color(0xFF1D4ED8));
-    when(storage.getLocale).thenReturn(null);
-    when(storage.isOnboardingDone).thenReturn(true);
-    when(storage.getAccessToken).thenReturn(null);
-    when(storage.getUserMap).thenReturn(null);
+    storage = MemoryAuthStorage();
+    remote = MockAuthRemote();
+    when(() => remote.login(any())).thenAnswer((_) async => credentials);
     when(
-      () => loginUseCase(username: 'admin', password: 'admin'),
-    ).thenAnswer(
-      (_) async => const Result.success(
-        User(id: '1', name: 'Admin', email: 'admin@example.com'),
-      ),
-    );
-    when(() => logoutUseCase()).thenAnswer((_) async {});
+      () => remote.me(accessToken: any(named: 'accessToken')),
+    ).thenAnswer((_) async => alice);
+    when(
+      () => remote.logout(accessToken: any(named: 'accessToken')),
+    ).thenAnswer((_) async {});
   });
 
-  testWidgets('logout lands on login as a root page without back navigation', (
+  Widget app({void Function(WidgetRef)? capture}) => ProviderScope(
+    overrides: [
+      appEnvProvider.overrideWithValue(AppEnv.fromFlavor(AppFlavor.dev)),
+      kvStorageProvider.overrideWithValue(storage),
+      authRemoteDataSourceProvider.overrideWithValue(remote),
+    ],
+    child: Consumer(
+      builder: (context, ref, child) {
+        capture?.call(ref);
+        return const App();
+      },
+    ),
+  );
+
+  testWidgets('real login/logout repeatedly lands on a root login page', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appEnvProvider.overrideWithValue(AppEnv.fromFlavor(AppFlavor.dev)),
-          kvStorageProvider.overrideWithValue(storage),
-          loginUseCaseProvider.overrideWithValue(loginUseCase),
-          logoutUseCaseProvider.overrideWithValue(logoutUseCase),
-        ],
-        child: const App(),
-      ),
-    );
+    await tester.pumpWidget(app());
     await tester.pumpAndSettle();
-
-    expect(find.text('Welcome back'), findsOneWidget);
-
-    await tester.enterText(find.widgetWithText(TextField, 'Username'), 'admin');
-    await tester.enterText(find.widgetWithText(TextField, 'Password'), 'admin');
-    await tester.tap(find.text('Sign in'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Home Page'), findsOneWidget);
-
-    await tester.tap(find.text('Profile'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Logout'),
-      120,
-      scrollable: find.byType(Scrollable),
-    );
-    await tester.tap(find.text('Logout'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Welcome back'), findsOneWidget);
-    expect(find.byType(BackButton), findsNothing);
-
-    await tester.enterText(find.widgetWithText(TextField, 'Username'), 'admin');
-    await tester.enterText(find.widgetWithText(TextField, 'Password'), 'admin');
-    await tester.tap(find.text('Sign in'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Home Page'), findsOneWidget);
-
-    await tester.tap(find.text('Profile'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Logout'),
-      120,
-      scrollable: find.byType(Scrollable),
-    );
-    await tester.tap(find.text('Logout'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Welcome back'), findsOneWidget);
-    expect(find.byType(BackButton), findsNothing);
-
+    for (var i = 0; i < 2; i++) {
+      expect(find.text('Welcome back'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Username'),
+        'alice',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Password'),
+        'synthetic',
+      );
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeTabPage), findsOneWidget);
+      expect(storage.record?['user'], alice.toJson());
+      await tester.tap(find.text('Profile'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Logout'),
+        120,
+        scrollable: find.byType(Scrollable),
+      );
+      await tester.tap(find.text('Logout'));
+      await tester.pumpAndSettle();
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.byType(BackButton), findsNothing);
+      expect(storage.record, isNull);
+    }
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-
     expect(find.text('Welcome back'), findsOneWidget);
-    expect(find.byType(BackButton), findsNothing);
   });
 
-  testWidgets('auth state change on login route navigates to home', (
+  testWidgets('successful session commit reevaluates login route', (
     tester,
   ) async {
-    late WidgetRef capturedRef;
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appEnvProvider.overrideWithValue(AppEnv.fromFlavor(AppFlavor.dev)),
-          kvStorageProvider.overrideWithValue(storage),
-          loginUseCaseProvider.overrideWithValue(loginUseCase),
-          logoutUseCaseProvider.overrideWithValue(logoutUseCase),
-        ],
-        child: Consumer(
-          builder: (context, ref, child) {
-            capturedRef = ref;
-            return const App();
-          },
-        ),
-      ),
-    );
+    late WidgetRef ref;
+    await tester.pumpWidget(app(capture: (value) => ref = value));
     await tester.pumpAndSettle();
-
     expect(find.text('Welcome back'), findsOneWidget);
-
-    capturedRef
-        .read(authProvider.notifier)
-        .setAuthenticated(isAuthenticated: true);
+    await ref
+        .read(authRepositoryProvider)
+        .login(username: 'alice', password: 'synthetic');
     await tester.pumpAndSettle();
-
-    expect(find.text('Home Page'), findsOneWidget);
+    expect(find.byType(HomeTabPage), findsOneWidget);
   });
+  testWidgets(
+    'failed durable logout is visible and retry clears only sign-in data',
+    (tester) async {
+      late WidgetRef ref;
+      await tester.pumpWidget(app(capture: (value) => ref = value));
+      await tester.pumpAndSettle();
+      await ref
+          .read(authRepositoryProvider)
+          .login(username: 'alice', password: 'synthetic');
+      await tester.pumpAndSettle();
+      storage.failClear = true;
+      await expectLater(
+        ref.read(authRepositoryProvider).logout(),
+        throwsStateError,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Sign-in data needs attention'),
+        findsOneWidget,
+      );
+      storage.failClear = false;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Sign-in data needs attention'), findsNothing);
+      expect(storage.record, isNull);
+      expect(find.text('Welcome back'), findsOneWidget);
+    },
+  );
 }

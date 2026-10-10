@@ -3,33 +3,17 @@ import 'dart:async';
 import 'package:flutter_arms/core/error/failure.dart';
 import 'package:flutter_arms/core/error/failure_code.dart';
 import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/feedback/application/feedback_usecases.dart';
-import 'package:flutter_arms/features/feedback/data/repositories/feedback_repository_impl.dart';
+import 'package:flutter_arms/features/feedback/application/feedback_providers.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/faq_item.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_draft.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_ticket.dart';
 import 'package:flutter_arms/features/feedback/domain/repositories/feedback_repository.dart';
-import 'package:flutter_arms/features/feedback/domain/usecases/get_feedback_ticket_usecase.dart';
-import 'package:flutter_arms/features/feedback/domain/usecases/get_feedback_tickets_usecase.dart';
-import 'package:flutter_arms/features/feedback/domain/usecases/search_faqs_usecase.dart';
-import 'package:flutter_arms/features/feedback/domain/usecases/submit_feedback_usecase.dart';
 import 'package:flutter_arms/features/feedback/presentation/view_models/feedback_center_view_model.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _MockFeedbackRepository extends Mock implements FeedbackRepository {}
-
-class _MockSearchFaqsUseCase extends Mock implements SearchFaqsUseCase {}
-
-class _MockGetFeedbackTicketsUseCase extends Mock
-    implements GetFeedbackTicketsUseCase {}
-
-class _MockGetFeedbackTicketUseCase extends Mock
-    implements GetFeedbackTicketUseCase {}
-
-class _MockSubmitFeedbackUseCase extends Mock
-    implements SubmitFeedbackUseCase {}
 
 const _initialFaq = FaqItem(
   id: 'faq-initial',
@@ -52,85 +36,16 @@ FeedbackTicket _ticket({String id = 'ticket-1'}) => FeedbackTicket(
 );
 
 void main() {
-  group('feedback use case providers', () {
-    test(
-      'resolve all four use cases from feedbackRepositoryProvider',
-      () async {
-        final repository = _MockFeedbackRepository();
-        const draft = FeedbackDraft(
-          category: FeedbackCategory.suggestion,
-          message: 'Please add a compact layout.',
-        );
-        final ticket = _ticket();
-        const faqResult = Result<List<FaqItem>>.success([_initialFaq]);
-        final ticketsResult = Result<List<FeedbackTicket>>.success([ticket]);
-        final ticketResult = Result<FeedbackTicket>.success(ticket);
-
-        when(
-          () => repository.searchFaqs('help'),
-        ).thenAnswer((_) async => faqResult);
-        when(
-          repository.getTickets,
-        ).thenAnswer((_) async => ticketsResult);
-        when(
-          () => repository.getTicket('ticket-1'),
-        ).thenAnswer((_) async => ticketResult);
-        when(
-          () => repository.submit(draft),
-        ).thenAnswer((_) async => ticketResult);
-
-        final container = ProviderContainer(
-          overrides: [
-            feedbackRepositoryProvider.overrideWithValue(repository),
-          ],
-        );
-        addTearDown(container.dispose);
-
-        expect(
-          await container.read(searchFaqsUseCaseProvider)('  help  '),
-          same(faqResult),
-        );
-        expect(
-          await container.read(getFeedbackTicketsUseCaseProvider)(),
-          same(ticketsResult),
-        );
-        expect(
-          await container.read(getFeedbackTicketUseCaseProvider)('ticket-1'),
-          same(ticketResult),
-        );
-        expect(
-          await container.read(submitFeedbackUseCaseProvider)(draft),
-          same(ticketResult),
-        );
-
-        verify(() => repository.searchFaqs('help')).called(1);
-        verify(repository.getTickets).called(1);
-        verify(() => repository.getTicket('ticket-1')).called(1);
-        verify(() => repository.submit(draft)).called(1);
-      },
-    );
-  });
-
+  late _MockFeedbackRepository repository;
   group('FeedbackCenterViewModel', () {
-    late _MockSearchFaqsUseCase searchFaqs;
-    late _MockGetFeedbackTicketsUseCase getTickets;
-    late _MockGetFeedbackTicketUseCase getTicket;
-    late _MockSubmitFeedbackUseCase submitFeedback;
-
     setUp(() {
-      searchFaqs = _MockSearchFaqsUseCase();
-      getTickets = _MockGetFeedbackTicketsUseCase();
-      getTicket = _MockGetFeedbackTicketUseCase();
-      submitFeedback = _MockSubmitFeedbackUseCase();
+      repository = _MockFeedbackRepository();
     });
 
     ProviderContainer createContainer() {
       final container = ProviderContainer(
         overrides: [
-          searchFaqsUseCaseProvider.overrideWithValue(searchFaqs),
-          getFeedbackTicketsUseCaseProvider.overrideWithValue(getTickets),
-          getFeedbackTicketUseCaseProvider.overrideWithValue(getTicket),
-          submitFeedbackUseCaseProvider.overrideWithValue(submitFeedback),
+          feedbackRepositoryProvider.overrideWithValue(repository),
         ],
       );
       addTearDown(container.dispose);
@@ -147,8 +62,8 @@ void main() {
       expect(state.query, isEmpty);
       expect(state.isLoading, isFalse);
       expect(state.error, isNull);
-      verifyNever(() => searchFaqs(any()));
-      verifyNever(getTickets.call);
+      verifyNever(() => repository.searchFaqs(any()));
+      verifyNever(repository.getTickets);
     });
 
     test(
@@ -157,8 +72,10 @@ void main() {
         final faqCompleter = Completer<Result<List<FaqItem>>>();
         final ticketCompleter = Completer<Result<List<FeedbackTicket>>>();
         final ticket = _ticket();
-        when(() => searchFaqs('')).thenAnswer((_) => faqCompleter.future);
-        when(getTickets.call).thenAnswer((_) => ticketCompleter.future);
+        when(
+          () => repository.searchFaqs(''),
+        ).thenAnswer((_) => faqCompleter.future);
+        when(repository.getTickets).thenAnswer((_) => ticketCompleter.future);
         final container = createContainer();
         final notifier = container.read(
           feedbackCenterViewModelProvider.notifier,
@@ -170,8 +87,8 @@ void main() {
           container.read(feedbackCenterViewModelProvider).isLoading,
           isTrue,
         );
-        verify(() => searchFaqs('')).called(1);
-        verify(getTickets.call).called(1);
+        verify(() => repository.searchFaqs('')).called(1);
+        verify(repository.getTickets).called(1);
 
         faqCompleter.complete(
           const Result<List<FaqItem>>.success([_initialFaq]),
@@ -192,17 +109,17 @@ void main() {
     test('search updates FAQs and query without clearing tickets', () async {
       final ticket = _ticket();
       when(
-        () => searchFaqs(''),
+        () => repository.searchFaqs(''),
       ).thenAnswer(
         (_) async => const Result<List<FaqItem>>.success([_initialFaq]),
       );
       when(
-        getTickets.call,
+        repository.getTickets,
       ).thenAnswer(
         (_) async => Result<List<FeedbackTicket>>.success([ticket]),
       );
       when(
-        () => searchFaqs('account'),
+        () => repository.searchFaqs('account'),
       ).thenAnswer(
         (_) async => const Result<List<FaqItem>>.success([_searchFaq]),
       );
@@ -238,12 +155,12 @@ void main() {
           createdAt: DateTime.utc(2026, 7, 16, 13),
         );
         when(
-          () => searchFaqs(''),
+          () => repository.searchFaqs(''),
         ).thenAnswer(
           (_) async => const Result<List<FaqItem>>.success([_initialFaq]),
         );
         when(
-          getTickets.call,
+          repository.getTickets,
         ).thenAnswer(
           (_) async => Result<List<FeedbackTicket>>.success([
             previousTicket,
@@ -251,7 +168,7 @@ void main() {
           ]),
         );
         when(
-          () => searchFaqs('unavailable'),
+          () => repository.searchFaqs('unavailable'),
         ).thenAnswer(
           (_) async => const Result<List<FaqItem>>.failure(searchFailure),
         );
@@ -280,12 +197,12 @@ void main() {
       );
       final ticket = _ticket();
       when(
-        () => searchFaqs(''),
+        () => repository.searchFaqs(''),
       ).thenAnswer(
         (_) async => const Result<List<FaqItem>>.failure(failure),
       );
       when(
-        getTickets.call,
+        repository.getTickets,
       ).thenAnswer(
         (_) async => Result<List<FeedbackTicket>>.success([ticket]),
       );
@@ -308,12 +225,12 @@ void main() {
         detail: 'Ticket history unavailable',
       );
       when(
-        () => searchFaqs(''),
+        () => repository.searchFaqs(''),
       ).thenAnswer(
         (_) async => const Result<List<FaqItem>>.success([_initialFaq]),
       );
       when(
-        getTickets.call,
+        repository.getTickets,
       ).thenAnswer(
         (_) async => const Result<List<FeedbackTicket>>.failure(failure),
       );
@@ -340,12 +257,12 @@ void main() {
         detail: 'Ticket history unavailable',
       );
       when(
-        () => searchFaqs(''),
+        () => repository.searchFaqs(''),
       ).thenAnswer(
         (_) async => const Result<List<FaqItem>>.failure(faqFailure),
       );
       when(
-        getTickets.call,
+        repository.getTickets,
       ).thenAnswer(
         (_) async => const Result<List<FeedbackTicket>>.failure(ticketFailure),
       );
@@ -368,18 +285,18 @@ void main() {
           detail: 'Ticket history unavailable',
         );
         when(
-          () => searchFaqs(''),
+          () => repository.searchFaqs(''),
         ).thenAnswer(
           (_) async => const Result<List<FaqItem>>.success([_initialFaq]),
         );
         when(
-          getTickets.call,
+          repository.getTickets,
         ).thenAnswer(
           (_) async =>
               const Result<List<FeedbackTicket>>.failure(ticketFailure),
         );
         when(
-          () => searchFaqs('account'),
+          () => repository.searchFaqs('account'),
         ).thenAnswer(
           (_) async => const Result<List<FaqItem>>.success([_searchFaq]),
         );
@@ -405,13 +322,13 @@ void main() {
       var faqCalls = 0;
       var ticketCalls = 0;
       final ticket = _ticket(id: 'ticket-recovered');
-      when(() => searchFaqs('')).thenAnswer((_) async {
+      when(() => repository.searchFaqs('')).thenAnswer((_) async {
         faqCalls += 1;
         return faqCalls == 1
             ? const Result<List<FaqItem>>.failure(faqFailure)
             : const Result<List<FaqItem>>.success([_initialFaq]);
       });
-      when(getTickets.call).thenAnswer((_) async {
+      when(repository.getTickets).thenAnswer((_) async {
         ticketCalls += 1;
         return ticketCalls == 1
             ? const Result<List<FeedbackTicket>>.failure(ticketFailure)
@@ -438,14 +355,14 @@ void main() {
     test('retry reloads both sides using the current query', () async {
       var faqCalls = 0;
       final ticket = _ticket(id: 'ticket-retry');
-      when(() => searchFaqs('account')).thenAnswer((_) async {
+      when(() => repository.searchFaqs('account')).thenAnswer((_) async {
         faqCalls += 1;
         return Result<List<FaqItem>>.success(
           faqCalls == 1 ? const [_initialFaq] : const [_searchFaq],
         );
       });
       when(
-        getTickets.call,
+        repository.getTickets,
       ).thenAnswer(
         (_) async => Result<List<FeedbackTicket>>.success([ticket]),
       );
@@ -459,8 +376,8 @@ void main() {
       expect(state.query, 'account');
       expect(state.faqs, const [_searchFaq]);
       expect(state.tickets, [ticket]);
-      verify(() => searchFaqs('account')).called(2);
-      verify(getTickets.call).called(1);
+      verify(() => repository.searchFaqs('account')).called(2);
+      verify(repository.getTickets).called(1);
     });
 
     test('a stale FAQ result cannot overwrite a newer search', () async {
@@ -477,10 +394,10 @@ void main() {
         answer: 'Current answer',
       );
       when(
-        () => searchFaqs('first'),
+        () => repository.searchFaqs('first'),
       ).thenAnswer((_) => firstCompleter.future);
       when(
-        () => searchFaqs('second'),
+        () => repository.searchFaqs('second'),
       ).thenAnswer((_) => secondCompleter.future);
       final container = createContainer();
       final notifier = container.read(feedbackCenterViewModelProvider.notifier);
@@ -517,13 +434,13 @@ void main() {
         final searchCompleter = Completer<Result<List<FaqItem>>>();
         final ticket = _ticket(id: 'ticket-from-load');
         when(
-          () => searchFaqs(''),
+          () => repository.searchFaqs(''),
         ).thenAnswer((_) => loadFaqCompleter.future);
         when(
-          getTickets.call,
+          repository.getTickets,
         ).thenAnswer((_) => loadTicketsCompleter.future);
         when(
-          () => searchFaqs('account'),
+          () => repository.searchFaqs('account'),
         ).thenAnswer((_) => searchCompleter.future);
         final container = createContainer();
         final subscription = container.listen(
@@ -595,11 +512,11 @@ void main() {
         );
         var ticketCalls = 0;
         when(
-          () => searchFaqs(''),
+          () => repository.searchFaqs(''),
         ).thenAnswer(
           (_) async => const Result<List<FaqItem>>.success([_initialFaq]),
         );
-        when(getTickets.call).thenAnswer((_) {
+        when(repository.getTickets).thenAnswer((_) {
           ticketCalls += 1;
           return switch (ticketCalls) {
             1 => firstTickets.future,
@@ -660,11 +577,11 @@ void main() {
       final latestTicket = _ticket(id: 'ticket-latest');
       var faqCalls = 0;
       var ticketCalls = 0;
-      when(() => searchFaqs('')).thenAnswer((_) {
+      when(() => repository.searchFaqs('')).thenAnswer((_) {
         faqCalls += 1;
         return faqCalls == 1 ? firstFaqs.future : secondFaqs.future;
       });
-      when(getTickets.call).thenAnswer((_) {
+      when(repository.getTickets).thenAnswer((_) {
         ticketCalls += 1;
         return ticketCalls == 1 ? firstTickets.future : secondTickets.future;
       });
@@ -712,10 +629,10 @@ void main() {
         final loadFaqCompleter = Completer<Result<List<FaqItem>>>();
         final loadTicketsCompleter = Completer<Result<List<FeedbackTicket>>>();
         when(
-          () => searchFaqs(''),
+          () => repository.searchFaqs(''),
         ).thenAnswer((_) => loadFaqCompleter.future);
         when(
-          getTickets.call,
+          repository.getTickets,
         ).thenAnswer((_) => loadTicketsCompleter.future);
         final loadContainer = createContainer();
         final loadSubscription = loadContainer.listen(
@@ -723,8 +640,9 @@ void main() {
           (_, _) {},
           fireImmediately: true,
         );
-        final loadFuture =
-            loadContainer.read(feedbackCenterViewModelProvider.notifier).load();
+        final loadFuture = loadContainer
+            .read(feedbackCenterViewModelProvider.notifier)
+            .load();
 
         loadSubscription.close();
         await loadContainer.pump();
@@ -739,7 +657,7 @@ void main() {
 
         final searchCompleter = Completer<Result<List<FaqItem>>>();
         when(
-          () => searchFaqs('disposed'),
+          () => repository.searchFaqs('disposed'),
         ).thenAnswer((_) => searchCompleter.future);
         final searchContainer = createContainer();
         final searchSubscription = searchContainer.listen(

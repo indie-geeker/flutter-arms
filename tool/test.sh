@@ -3,10 +3,11 @@
 set -euo pipefail
 
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+source "$ROOT_DIR/tool/_sdk.sh"
 cd "$ROOT_DIR"
 
 echo "[test] flutter analyze"
-flutter analyze
+"${FLUTTER_CMD[@]}" analyze
 
 echo "[test] flutter test"
-flutter test -r compact "$@"
+"${FLUTTER_CMD[@]}" test -r compact "$@"

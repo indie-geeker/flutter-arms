@@ -69,10 +69,9 @@ class _FeedbackDetailPageState extends ConsumerState<FeedbackDetailPage> {
               (final ticket?, _, _) => _TicketDetails(
                 ticket: ticket,
                 isLoading: state.isLoading,
-                errorMessage:
-                    state.error == null
-                        ? null
-                        : context.failureMessage(state.error!),
+                errorMessage: state.error == null
+                    ? null
+                    : context.failureMessage(state.error!),
                 onRetry: () => unawaited(ref.read(provider.notifier).retry()),
               ),
             },

@@ -2,29 +2,35 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'auth_token_refresher.g.dart';
 
-/// Token 刷新端口。
-abstract interface class AuthTokenRefresher {
-  /// 实现名称，用于日志或诊断。
-  String get adapterName;
+enum TokenRefreshResult { refreshed, unavailable, rejected, superseded }
 
-  /// 使用 refresh token 刷新凭证。
-  Future<bool> refresh(String refreshToken);
+/// A narrow session boundary for the transport. Credentials are never UI state.
+abstract interface class AuthTokenRefresher {
+  String get adapterName;
+  String? get accessToken;
+  String? get refreshToken;
+  int get revision;
+  Future<TokenRefreshResult> refresh(int expectedRevision);
+  Future<void> invalidate(int expectedRevision);
 }
 
-/// 空刷新器，用于测试或未接入认证实现的场景。
 final class NoopAuthTokenRefresher implements AuthTokenRefresher {
-  /// 构造函数。
   const NoopAuthTokenRefresher();
-
   @override
   String get adapterName => 'noop';
-
   @override
-  Future<bool> refresh(String refreshToken) async => false;
+  String? get accessToken => null;
+  @override
+  String? get refreshToken => null;
+  @override
+  int get revision => 0;
+  @override
+  Future<TokenRefreshResult> refresh(int expectedRevision) async =>
+      TokenRefreshResult.unavailable;
+  @override
+  Future<void> invalidate(int expectedRevision) async {}
 }
 
-/// Token 刷新端口依赖。
 @Riverpod(keepAlive: true)
-AuthTokenRefresher authTokenRefresher(Ref ref) {
-  return const NoopAuthTokenRefresher();
-}
+AuthTokenRefresher authTokenRefresher(Ref ref) =>
+    const NoopAuthTokenRefresher();

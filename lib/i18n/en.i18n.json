@@ -1,20 +1,25 @@
 {
   "common": {
     "logout": "Logout",
-    "retry": "Retry"
+    "retry": "Retry",
+    "empty": "Nothing here yet",
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "loading": "Loading..."
   },
   "auth": {
     "title": "Login",
     "welcomeBack": "Welcome back",
     "username": "Username",
     "password": "Password",
-    "submit": "Sign in"
+    "submit": "Sign in",
+    "sessionRecovery": "Sign-in data needs attention. Retry to clear it and sign in again. Other data is kept."
   },
   "onboarding": {
     "slide1Title": "Start fast",
     "slide1Body": "Start from a working Flutter template and focus on your product.",
-    "slide2Title": "Clean Architecture + MVVM",
-    "slide2Body": "Keep code layered so it stays easy to extend and maintain.",
+    "slide2Title": "Easy to change",
+    "slide2Body": "Keep useful boundaries and add complexity only when your product needs it.",
     "slide3Title": "Ship sooner",
     "slide3Body": "Finish onboarding and jump straight to login.",
     "skip": "Skip",
@@ -97,5 +102,10 @@
     "validation": "Please review the input and try again.",
     "cancelled": "The request was cancelled.",
     "unknown": "Something went wrong. Please try again."
+  },
+  "startup": {
+    "title": "Unable to start",
+    "message": "Your local data could not be opened. Unlock your device and retry. If the problem persists, keep the app installed and contact support.",
+    "configuration": "This app is not configured correctly. Please contact support or install an updated version."
   }
 }

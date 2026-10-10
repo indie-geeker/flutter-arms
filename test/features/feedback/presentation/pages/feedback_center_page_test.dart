@@ -4,23 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_arms/core/error/failure.dart';
 import 'package:flutter_arms/core/error/failure_code.dart';
 import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/feedback/application/feedback_usecases.dart';
+import 'package:flutter_arms/features/feedback/application/feedback_providers.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/faq_item.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_draft.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_ticket.dart';
-import 'package:flutter_arms/features/feedback/domain/usecases/get_feedback_tickets_usecase.dart';
-import 'package:flutter_arms/features/feedback/domain/usecases/search_faqs_usecase.dart';
+import 'package:flutter_arms/features/feedback/domain/repositories/feedback_repository.dart';
 import 'package:flutter_arms/features/feedback/presentation/pages/feedback_center_page.dart';
 import 'package:flutter_arms/i18n/strings.g.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-
-class _MockSearchFaqsUseCase extends Mock implements SearchFaqsUseCase {}
-
-class _MockGetFeedbackTicketsUseCase extends Mock
-    implements GetFeedbackTicketsUseCase {}
 
 const _faq = FaqItem(
   id: 'faq-1',
@@ -36,14 +30,14 @@ FeedbackTicket _ticket() => FeedbackTicket(
   createdAt: DateTime.utc(2026, 7, 16, 12),
 );
 
+class _MockFeedbackRepository extends Mock implements FeedbackRepository {}
+
 void main() {
-  late _MockSearchFaqsUseCase searchFaqs;
-  late _MockGetFeedbackTicketsUseCase getTickets;
+  late _MockFeedbackRepository repository;
 
   setUp(() {
+    repository = _MockFeedbackRepository();
     LocaleSettings.setLocaleSync(AppLocale.en);
-    searchFaqs = _MockSearchFaqsUseCase();
-    getTickets = _MockGetFeedbackTicketsUseCase();
   });
 
   Future<void> pumpPage(
@@ -57,8 +51,7 @@ void main() {
       TranslationProvider(
         child: ProviderScope(
           overrides: [
-            searchFaqsUseCaseProvider.overrideWithValue(searchFaqs),
-            getFeedbackTicketsUseCaseProvider.overrideWithValue(getTickets),
+            feedbackRepositoryProvider.overrideWithValue(repository),
           ],
           child: MaterialApp(
             locale: locale.flutterLocale,
@@ -80,8 +73,8 @@ void main() {
   ) async {
     final faqs = Completer<Result<List<FaqItem>>>();
     final tickets = Completer<Result<List<FeedbackTicket>>>();
-    when(() => searchFaqs('')).thenAnswer((_) => faqs.future);
-    when(getTickets.call).thenAnswer((_) => tickets.future);
+    when(() => repository.searchFaqs('')).thenAnswer((_) => faqs.future);
+    when(repository.getTickets).thenAnswer((_) => tickets.future);
     var submitTapped = false;
     FeedbackTicket? tappedTicket;
 
@@ -111,12 +104,15 @@ void main() {
       find.byKey(const Key('feedback-status-reviewing')),
       findsOneWidget,
     );
-    final searchTop =
-        tester.getTopLeft(find.byKey(const Key('feedbackSearchField'))).dy;
-    final faqTop =
-        tester.getTopLeft(find.text('Frequently asked questions')).dy;
-    final submitTop =
-        tester.getTopLeft(find.byKey(const Key('feedbackSubmitCta'))).dy;
+    final searchTop = tester
+        .getTopLeft(find.byKey(const Key('feedbackSearchField')))
+        .dy;
+    final faqTop = tester
+        .getTopLeft(find.text('Frequently asked questions'))
+        .dy;
+    final submitTop = tester
+        .getTopLeft(find.byKey(const Key('feedbackSubmitCta')))
+        .dy;
     final historyTop = tester.getTopLeft(find.text('Your feedback')).dy;
     expect(searchTop, lessThan(faqTop));
     expect(faqTop, lessThan(submitTop));
@@ -143,15 +139,15 @@ void main() {
   ) async {
     final ticket = _ticket();
     when(
-      () => searchFaqs(''),
+      () => repository.searchFaqs(''),
     ).thenAnswer((_) async => const Result<List<FaqItem>>.success([]));
     when(
-      getTickets.call,
+      repository.getTickets,
     ).thenAnswer(
       (_) async => Result<List<FeedbackTicket>>.success([ticket]),
     );
     when(
-      () => searchFaqs('billing'),
+      () => repository.searchFaqs('billing'),
     ).thenAnswer((_) async => const Result<List<FaqItem>>.success([_faq]));
     await pumpPage(tester);
     await tester.pumpAndSettle();
@@ -163,17 +159,17 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
 
-    verify(() => searchFaqs('billing')).called(1);
+    verify(() => repository.searchFaqs('billing')).called(1);
     expect(find.text(_faq.question), findsOneWidget);
     expect(find.text(ticket.message), findsOneWidget);
   });
 
   testWidgets('shows useful empty states in Chinese', (tester) async {
     when(
-      () => searchFaqs(''),
+      () => repository.searchFaqs(''),
     ).thenAnswer((_) async => const Result<List<FaqItem>>.success([]));
     when(
-      getTickets.call,
+      repository.getTickets,
     ).thenAnswer((_) async => const Result<List<FeedbackTicket>>.success([]));
 
     await pumpPage(tester, locale: AppLocale.zh);
@@ -194,12 +190,12 @@ void main() {
       detail: 'offline',
     );
     when(
-      () => searchFaqs(''),
+      () => repository.searchFaqs(''),
     ).thenAnswer(
       (_) async => const Result<List<FaqItem>>.failure(failure),
     );
     when(
-      getTickets.call,
+      repository.getTickets,
     ).thenAnswer(
       (_) async => const Result<List<FeedbackTicket>>.failure(failure),
     );
@@ -210,16 +206,16 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
 
     when(
-      () => searchFaqs(''),
+      () => repository.searchFaqs(''),
     ).thenAnswer((_) async => const Result<List<FaqItem>>.success([_faq]));
     when(
-      getTickets.call,
+      repository.getTickets,
     ).thenAnswer((_) async => const Result<List<FeedbackTicket>>.success([]));
     await tester.tap(find.byKey(const Key('feedbackRetryButton')));
     await tester.pumpAndSettle();
 
     expect(find.text(_faq.question), findsOneWidget);
-    verify(() => searchFaqs('')).called(2);
-    verify(getTickets.call).called(2);
+    verify(() => repository.searchFaqs('')).called(2);
+    verify(repository.getTickets).called(2);
   });
 }

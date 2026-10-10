@@ -1,26 +1,26 @@
 import 'package:flutter_arms/core/error/failure.dart';
 import 'package:flutter_arms/core/error/failure_code.dart';
 import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/auth/application/auth_usecases.dart';
+import 'package:flutter_arms/features/auth/application/auth_providers.dart';
 import 'package:flutter_arms/features/auth/domain/entities/user.dart';
-import 'package:flutter_arms/features/auth/domain/usecases/login_usecase.dart';
+import 'package:flutter_arms/features/auth/domain/repositories/auth_repository.dart';
 import 'package:flutter_arms/features/auth/presentation/view_models/login_view_model.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockLoginUseCase extends Mock implements LoginUseCase {}
+class _MockAuthRepository extends Mock implements AuthRepository {}
 
 void main() {
-  late _MockLoginUseCase mockLoginUseCase;
+  late _MockAuthRepository mockAuthRepository;
 
   setUp(() {
-    mockLoginUseCase = _MockLoginUseCase();
+    mockAuthRepository = _MockAuthRepository();
   });
 
   test('should update state to success when login succeeds', () async {
     when(
-      () => mockLoginUseCase(username: 'tester', password: '123456'),
+      () => mockAuthRepository.login(username: 'tester', password: '123456'),
     ).thenAnswer(
       (_) async => const Result.success(
         User(id: '1', name: 'Tester', email: 'tester@example.com'),
@@ -28,7 +28,7 @@ void main() {
     );
 
     final container = ProviderContainer(
-      overrides: [loginUseCaseProvider.overrideWithValue(mockLoginUseCase)],
+      overrides: [authRepositoryProvider.overrideWithValue(mockAuthRepository)],
     );
     addTearDown(container.dispose);
 
@@ -46,7 +46,7 @@ void main() {
 
   test('should set typed failure when login fails', () async {
     when(
-      () => mockLoginUseCase(username: 'tester', password: 'wrong'),
+      () => mockAuthRepository.login(username: 'tester', password: 'wrong'),
     ).thenAnswer(
       (_) async => const Result.failure(
         Failure(code: FailureCode.auth, detail: 'invalid credentials'),
@@ -54,7 +54,7 @@ void main() {
     );
 
     final container = ProviderContainer(
-      overrides: [loginUseCaseProvider.overrideWithValue(mockLoginUseCase)],
+      overrides: [authRepositoryProvider.overrideWithValue(mockAuthRepository)],
     );
     addTearDown(container.dispose);
 
@@ -75,7 +75,9 @@ void main() {
     'should set validation failure when username or password is empty',
     () async {
       final container = ProviderContainer(
-        overrides: [loginUseCaseProvider.overrideWithValue(mockLoginUseCase)],
+        overrides: [
+          authRepositoryProvider.overrideWithValue(mockAuthRepository),
+        ],
       );
       addTearDown(container.dispose);
 
@@ -85,7 +87,7 @@ void main() {
       final state = container.read(loginViewModelProvider);
       expect(state.error?.code, FailureCode.validation);
       verifyNever(
-        () => mockLoginUseCase(
+        () => mockAuthRepository.login(
           username: any(named: 'username'),
           password: any(named: 'password'),
         ),

@@ -1,14 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_arms/i18n/strings.g.dart';
 import 'package:super_overlay/super_overlay.dart';
 
 /// 自定义弹窗内容构建器。
-typedef AppDialogBuilder<T> =
-    Widget Function(
-      BuildContext context,
-      Future<void> Function([T? result]) close,
-    );
+typedef AppDialogBuilder<T> = Widget Function(
+  BuildContext context,
+  Future<void> Function([T? result]) close,
+);
 
 /// 统一弹窗工具。
 class AppDialog {
@@ -28,8 +28,8 @@ class AppDialog {
   }
 
   /// 展示全局 Loading。
-  static void showLoading({String msg = 'Loading...'}) {
-    SuperOverlay.loading.show(message: msg);
+  static void showLoading({String? msg}) {
+    SuperOverlay.loading.show(message: msg ?? t.common.loading);
   }
 
   /// 隐藏全局 Loading。
@@ -41,20 +41,19 @@ class AppDialog {
   static Future<bool> showConfirm({
     required String title,
     required String message,
-    String confirmText = '确认',
-    String cancelText = '取消',
+    String? confirmText,
+    String? cancelText,
     String tag = _confirmDialogTag,
   }) async {
     final result = await showCustom<bool>(
       tag: tag,
-      builder:
-          (context, close) => _ConfirmDialog(
-            title: title,
-            message: message,
-            confirmText: confirmText,
-            cancelText: cancelText,
-            onDecision: ({required bool confirmed}) => close(confirmed),
-          ),
+      builder: (context, close) => _ConfirmDialog(
+        title: title,
+        message: message,
+        confirmText: confirmText ?? context.t.common.confirm,
+        cancelText: cancelText ?? context.t.common.cancel,
+        onDecision: ({required confirmed}) => close(confirmed),
+      ),
     );
 
     return result ?? false;
@@ -75,10 +74,9 @@ class AppDialog {
       builder: (context) => builder(context, handle.close),
       options: OverlayDialogOptions(
         tag: tag,
-        strategy:
-            tag == null
-                ? OverlayStrategy.stack
-                : OverlayStrategy.replaceExisting,
+        strategy: tag == null
+            ? OverlayStrategy.stack
+            : OverlayStrategy.replaceExisting,
         dismissOnMaskTap: dismissOnMaskTap,
         bindToWidget: bindToWidget,
         barrierColor: Colors.black54,

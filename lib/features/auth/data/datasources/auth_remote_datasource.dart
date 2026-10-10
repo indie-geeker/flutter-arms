@@ -10,8 +10,8 @@ abstract interface class AuthRemoteDataSource {
   Future<TokenModel> refreshToken(Map<String, dynamic> body);
 
   /// 获取当前用户。
-  Future<UserModel> me();
+  Future<UserModel> me({required String accessToken});
 
   /// 登出。
-  Future<void> logout();
+  Future<void> logout({required String accessToken});
 }

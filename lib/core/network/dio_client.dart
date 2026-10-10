@@ -7,7 +7,6 @@ import 'package:flutter_arms/core/logger/talker_dio_interceptor.dart';
 import 'package:flutter_arms/core/network/api_interceptor.dart';
 import 'package:flutter_arms/core/network/mock_api_interceptor.dart';
 import 'package:flutter_arms/core/network/token_interceptor.dart';
-import 'package:flutter_arms/core/storage/kv_storage.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'dio_client.g.dart';
@@ -27,16 +26,10 @@ Dio authRefreshDio(Ref ref) {
   final env = ref.read(appEnvProvider);
   final logger = ref.read(appLoggerProvider);
   final dio = Dio(_baseOptions(env.baseUrl));
-  // Mock 必须位于拦截链首位：
-  // - onRequest：短路 `/auth/*` 与 `/feedback/*` 早于 Token/Api 拦截器；
-  // - onError：`handler.reject(err, true)` 触发的是**后续** onError，
-  //   只有首位 reject，ApiInterceptor 的 DioException→AppException 映射才会跑。
-  if (env.useMockApi) {
-    dio.interceptors.add(MockApiInterceptor());
-  }
-  dio.interceptors
-    ..add(dioLogInterceptor(logger))
-    ..add(const ApiInterceptor());
+  dio.interceptors.add(dioLogInterceptor(logger));
+  if (env.useMockApi) dio.interceptors.add(MockApiInterceptor());
+  dio.interceptors.add(const ApiInterceptor());
+  ref.onDispose(() => dio.close(force: true));
   return dio;
 }
 
@@ -45,26 +38,18 @@ Dio authRefreshDio(Ref ref) {
 Dio dio(Ref ref) {
   final env = ref.read(appEnvProvider);
   final logger = ref.read(appLoggerProvider);
-  final storage = ref.read(kvStorageProvider);
   final tokenRefresher = ref.read(authTokenRefresherProvider);
 
   final dio = Dio(_baseOptions(env.baseUrl));
 
-  // 同上：Mock 必须首位，参见 authRefreshDio 注释。
-  if (env.useMockApi) {
-    dio.interceptors.add(MockApiInterceptor());
-  }
+  // Tag the session before a mock can short-circuit the transport. Keep error
+  // mapping after the mock so simulated failures use the same Failure contract.
   dio.interceptors
-    ..add(dioLogInterceptor(logger))
-    ..add(
-      TokenInterceptor(
-        accessTokenProvider: () async => storage.getAccessToken(),
-        refreshTokenProvider: () async => storage.getRefreshToken(),
-        refreshAction: tokenRefresher.refresh,
-        retryDio: dio,
-      ),
-    )
-    ..add(const ApiInterceptor());
+    ..add(TokenInterceptor(session: tokenRefresher, retryDio: dio))
+    ..add(dioLogInterceptor(logger));
+  if (env.useMockApi) dio.interceptors.add(MockApiInterceptor());
+  dio.interceptors.add(const ApiInterceptor());
 
+  ref.onDispose(() => dio.close(force: true));
   return dio;
 }

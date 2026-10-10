@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# 一键生成：build_runner + slang 翻译。
+# 一键生成：slang 翻译 + build_runner。
 set -euo pipefail
 
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+source "$ROOT_DIR/tool/_sdk.sh"
 cd "$ROOT_DIR"
 
-echo "[gen] build_runner build --delete-conflicting-outputs"
-dart run build_runner build --delete-conflicting-outputs
-
 echo "[gen] slang"
-dart run slang
+"${DART_CMD[@]}" run slang
+
+echo "[gen] build_runner build"
+"${DART_CMD[@]}" run build_runner build

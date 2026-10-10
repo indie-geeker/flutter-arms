@@ -5,27 +5,20 @@ import 'package:flutter_arms/app/app_env.dart';
 import 'package:flutter_arms/app/app_router.dart';
 import 'package:flutter_arms/core/result/result.dart';
 import 'package:flutter_arms/core/storage/kv_storage.dart';
-import 'package:flutter_arms/features/feedback/application/feedback_usecases.dart';
+import 'package:flutter_arms/features/auth/data/models/auth_session_record.dart';
+import 'package:flutter_arms/features/feedback/application/feedback_providers.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/faq_item.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_draft.dart';
 import 'package:flutter_arms/features/feedback/domain/entities/feedback_ticket.dart';
-import 'package:flutter_arms/features/feedback/domain/usecases/get_feedback_ticket_usecase.dart';
-import 'package:flutter_arms/features/feedback/domain/usecases/get_feedback_tickets_usecase.dart';
-import 'package:flutter_arms/features/feedback/domain/usecases/search_faqs_usecase.dart';
+import 'package:flutter_arms/features/feedback/domain/repositories/feedback_repository.dart';
 import 'package:flutter_arms/i18n/strings.g.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../helpers/auth_harness.dart';
+
 class _MockKvStorage extends Mock implements KvStorage {}
-
-class _MockSearchFaqsUseCase extends Mock implements SearchFaqsUseCase {}
-
-class _MockGetFeedbackTicketsUseCase extends Mock
-    implements GetFeedbackTicketsUseCase {}
-
-class _MockGetFeedbackTicketUseCase extends Mock
-    implements GetFeedbackTicketUseCase {}
 
 FeedbackTicket _ticket() => FeedbackTicket(
   id: 'ticket-1',
@@ -35,26 +28,24 @@ FeedbackTicket _ticket() => FeedbackTicket(
   createdAt: DateTime.utc(2026, 7, 16, 12),
 );
 
+class _MockFeedbackRepository extends Mock implements FeedbackRepository {}
+
 void main() {
+  late _MockFeedbackRepository repository;
   late _MockKvStorage storage;
-  late _MockSearchFaqsUseCase searchFaqs;
-  late _MockGetFeedbackTicketsUseCase getTickets;
-  late _MockGetFeedbackTicketUseCase getTicket;
 
   setUp(() {
+    repository = _MockFeedbackRepository();
     LocaleSettings.setLocaleSync(AppLocale.en);
     storage = _MockKvStorage();
-    searchFaqs = _MockSearchFaqsUseCase();
-    getTickets = _MockGetFeedbackTicketsUseCase();
-    getTicket = _MockGetFeedbackTicketUseCase();
 
     when(storage.getThemeMode).thenReturn(ThemeMode.system);
     when(storage.getThemeSeedColor).thenReturn(const Color(0xFF1D4ED8));
     when(storage.getLocale).thenReturn(null);
     when(storage.isOnboardingDone).thenReturn(true);
-    when(storage.getAccessToken).thenReturn('access-token');
-    when(storage.getRefreshToken).thenReturn('refresh-token');
-    when(storage.getUserMap).thenReturn(null);
+    when(
+      storage.getSessionMap,
+    ).thenReturn(AuthSessionRecord(token: credentials, user: alice).toJson());
   });
 
   Future<AppRouter> routerFor(
@@ -131,15 +122,15 @@ void main() {
   ) async {
     final ticket = _ticket();
     when(
-      () => searchFaqs(''),
+      () => repository.searchFaqs(''),
     ).thenAnswer((_) async => const Result<List<FaqItem>>.success([]));
     when(
-      getTickets.call,
+      repository.getTickets,
     ).thenAnswer(
       (_) async => Result<List<FeedbackTicket>>.success([ticket]),
     );
     when(
-      () => getTicket(ticket.id),
+      () => repository.getTicket(ticket.id),
     ).thenAnswer((_) async => Result<FeedbackTicket>.success(ticket));
 
     await tester.pumpWidget(
@@ -147,9 +138,7 @@ void main() {
         overrides: [
           appEnvProvider.overrideWithValue(AppEnv.fromFlavor(AppFlavor.dev)),
           kvStorageProvider.overrideWithValue(storage),
-          searchFaqsUseCaseProvider.overrideWithValue(searchFaqs),
-          getFeedbackTicketsUseCaseProvider.overrideWithValue(getTickets),
-          getFeedbackTicketUseCaseProvider.overrideWithValue(getTicket),
+          feedbackRepositoryProvider.overrideWithValue(repository),
         ],
         child: const App(),
       ),
@@ -157,7 +146,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationDestination), findsNWidgets(2));
-    expect(find.text('Home'), findsOneWidget);
+    expect(find.widgetWithText(NavigationDestination, 'Home'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
     expect(find.text('Search'), findsNothing);
 
@@ -195,6 +184,6 @@ void main() {
 
     expect(find.text('Feedback details'), findsOneWidget);
     expect(find.text(ticket.message), findsOneWidget);
-    verify(() => getTicket(ticket.id)).called(1);
+    verify(() => repository.getTicket(ticket.id)).called(1);
   });
 }

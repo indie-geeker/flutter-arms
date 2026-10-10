@@ -1,9 +1,8 @@
 import 'package:flutter_arms/core/error/failure.dart';
 import 'package:flutter_arms/core/error/failure_code.dart';
 import 'package:flutter_arms/core/result/result.dart';
-import 'package:flutter_arms/features/auth/application/auth_usecases.dart';
+import 'package:flutter_arms/features/auth/application/auth_providers.dart';
 import 'package:flutter_arms/features/auth/presentation/states/login_state.dart';
-import 'package:flutter_arms/features/auth/presentation/view_models/auth_notifier.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'login_view_model.g.dart';
@@ -28,6 +27,7 @@ class LoginViewModel extends _$LoginViewModel {
 
   /// 执行登录。
   Future<void> login() async {
+    if (state.isLoading) return;
     if (state.username.trim().isEmpty || state.password.trim().isEmpty) {
       state = state.copyWith(
         error: const Failure(code: FailureCode.validation),
@@ -41,25 +41,30 @@ class LoginViewModel extends _$LoginViewModel {
       isLoginSuccess: false,
     );
 
-    final result = await ref.read(loginUseCaseProvider)(
-      username: state.username,
-      password: state.password,
-    );
-
-    switch (result) {
-      case Success():
-        ref.read(authProvider.notifier).setAuthenticated(isAuthenticated: true);
-        state = state.copyWith(
-          isLoading: false,
-          isLoginSuccess: true,
-          error: null,
-        );
-      case FailureResult(:final failure):
-        state = state.copyWith(
-          isLoading: false,
-          isLoginSuccess: false,
-          error: failure,
-        );
+    try {
+      final result = await ref
+          .read(authRepositoryProvider)
+          .login(
+            username: state.username.trim(),
+            password: state.password,
+          );
+      if (!ref.mounted) return;
+      switch (result) {
+        case Success():
+          state = state.copyWith(
+            isLoginSuccess: true,
+            password: '',
+            error: null,
+          );
+        case FailureResult(:final failure):
+          state = state.copyWith(isLoginSuccess: false, error: failure);
+      }
+    } on Object {
+      if (ref.mounted) {
+        state = state.copyWith(error: const Failure(code: FailureCode.unknown));
+      }
+    } finally {
+      if (ref.mounted) state = state.copyWith(isLoading: false);
     }
   }
 }

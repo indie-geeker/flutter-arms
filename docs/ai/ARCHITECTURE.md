@@ -1,242 +1,39 @@
-# Flutter Arms 架构说明
+# 实际架构与边界
 
-> 最后更新：2026-07-16
+以当前源代码为准。目标是一个人维护多个 App，不要求固定层数。
 
-## 1. 总览
+## 数据流
 
-Flutter Arms 采用 **Clean Architecture + MVVM**，按 feature 切分模块：
+`Page → Notifier/ViewModel → application 中的 Repository Provider → Repository → Retrofit API → Dio`。
 
-```
-lib/
-├── app/                  # 引导层：bootstrap、环境、路由、ProviderScope
-│   ├── app.dart
-│   ├── app_env.dart      # AppEnv（--dart-define 注入）
-│   ├── app_router.dart
-│   ├── app_screen_size_config.dart # screen_size_adapter 全局设计配置
-│   └── bootstrap.dart    # runZonedGuarded + 错误捕获 + 基建初始化/注入
-├── core/                 # 框架无关端口与默认适配器
-│   ├── auth/             # AuthTokenRefresher 端口
-│   ├── error/            # AppException（Data）+ Failure/FailureCode（Domain/Presentation）
-│   ├── locale/
-│   ├── logger/           # AppLog 端口 + Talker 适配器 + dev 日志面板入口
-│   ├── network/          # ApiClient/ApiRequest 端口、Dio adapter、TokenInterceptor
-│   ├── result/           # Result<T> + ResultX 扩展
-│   ├── storage/
-│   └── theme/
-├── features/             # 业务切片：<feature>/{application,data,domain,presentation}
-│   ├── auth/             # 登录、Token 刷新、鉴权守卫
-│   ├── feedback/         # 默认启用的 FAQ / 提交 / 历史 / 详情纵向切片
-│   ├── home/             # 首页壳 + Home/Profile Tab
-│   ├── onboarding/
-│   ├── showcase/         # dev-only Developer Lab，业务项目可删除
-│   └── splash/
-├── i18n/                 # slang 翻译（*.i18n.json → strings.g.dart）
-├── shared/               # 跨 feature UI 组件与反馈门面
-├── main_dev.dart         # bootstrap(flavor: dev)
-└── main_prod.dart        # bootstrap(flavor: prod)
-```
+已有 Auth/Feedback 保留有用的 RemoteDataSource 测试边界；新生成的基本列表直接由 Data Repository 调用 Retrofit API。默认没有 ApiClient 第二条路径，也没有纯转发 UseCase。
 
-### 1.1 仓库形态决策
+- Domain：实体、Repository 合同、Result/Failure；不引入 Dio/Hive/Retrofit。
+- Data：DTO、供应商/API 适配、异常转换。`.asApi()` 在直接调用 Retrofit 的边界解封 AppException；已有 adapter 已转换时 Repository 不重复调用。
+- Application：Provider 组合与跨调用协调；会话所有权在 AuthSession。
+- Presentation：读取 Repository 合同与领域状态，显示 i18n Failure；不导入 Data 实现。
+- Core 不导入 Features。跨 Feature 依赖只在具体 import 前标注理由；常见入口放 app/router，而不是业务之间互相访问。
 
-默认仓库形态是**单 Flutter app package**。模板面向独立开发者，优先优化：
+`test/core/architecture_test.dart` 使用文本 import 扫描，不是 AST 分析，也不能证明没有所有形式的循环依赖。不以 fast-track 注释绕过 Data 边界。
 
-- fork 后快速改名、运行、调试和发布。
-- 单套 `pubspec.yaml`、单套代码生成命令、单套 IDE workspace。
-- 用架构测试和 Provider 注入维护边界，而不是一开始拆成多个 package。
+## 会话一致性
 
-不默认启用 Melos。只有满足以下条件之一时才考虑升级：
+`AuthSession` 是唯一会话写入者；`AuthSessionState` 只包含 user、revision、error，不含密码或 token。UI 的 auth/currentUser Provider 是投影。
 
-- 同一仓库维护多个 app。
-- `core`、`shared UI` 或业务能力需要跨项目复用或独立发布。
-- CI 需要 package 级缓存、并行测试和独立版本管理。
-- 团队规模或所有权边界已经稳定，拆包收益大于依赖管理成本。
+登录先创建 revision，清理旧会话，使用候选 token 请求 `/auth/me`，最后将 token+user 写为一个 encrypted Hive record，再发布已登录状态。任何阶段失败均不发布半套身份。A→B、logout、迟到请求依 revision 失效。磁盘写操作串行，网络请求不占写队列。
 
-在默认单体模式下，基础设施优先使用端口隔离：日志、存储、网络、认证会话属于高优先级；
-普通业务 feature 默认留在 `lib/features/<feature>` 内，不按 feature 拆 package。
-具体升级预案见 [MELOS_DECISION.md](./MELOS_DECISION.md)。
+`TokenInterceptor` 通过 Core 的 AuthTokenRefresher 端口访问会话；bootstrap 注入 Auth 实现，Core 不知道具体 Feature。刷新按 revision single-flight；临时错误保留会话，终止性认证错误失效；每个请求最多重试一次。旧用户的迟到 200/401 不能进入新会话。退出使用动作开始时捕获的 token 撤销远端，内存立即失效；本地失败由可重试提示展示。
 
-## 2. 分层契约
+页面销毁后不会写已释放 Ref。已发起登录可以继续由会话 owner 完成；logout 或下一次登录会使旧操作失效。没有全局 BaseViewModel 或通用事务框架。
 
-每个 feature 目录下强制遵循：
+## 生命周期与基础设施
 
-### 2.1 Application 层
-- **职责**：Provider 组合、用例注入、跨层端口实现（例如 auth token refresher、当前会话读取）。
-- **可 import**：本 feature 的 `domain/**`、必要的 `data/**` 实现、`core/**` 端口。
-- **不可 import**：Flutter UI、页面组件、其他 feature 的 presentation。
+`bootstrap` 创建一份 binding/错误处理器并立即挂载 StartupGate。存储初始化共享 in-flight Future，失败保留数据并可重试。KvStorage 通过 ProviderScope 注入，HiveKvStorage 是实例而不是静态单例；initializer 负责关闭自己打开的 boxes。Dio Provider 在容器释放时 close，App 负责 Router、AuthListenable 和 SuperOverlayIntegration。
 
-### 2.2 Data 层
-- **职责**：远程 API adapter、本地存储、DTO ↔ 实体 mapper、Repository 实现。
-- **远程数据源拆分**：
-  - `*_remote_datasource.dart` 只放纯 Dart 接口，不写 `@RestApi`，不 import Dio/Retrofit。
-  - `retrofit_*_remote_datasource.dart` 是默认 adapter，适合快速 REST CRUD。
-  - `api_client_*_remote_datasource.dart` 是对照 adapter，适合学习和长期替换网络库。
-- **可 import**：`dio`、`retrofit`、`hive_ce`、`core/error/app_exception*.dart`、`core/network/api_client.dart`。
-- **不可 import**：`features/*/presentation/**`。
+App 使用 `WidgetsFlutterBinding`、Flutter 原生逻辑像素和局部内容限宽。SuperOverlayIntegration 连接 MaterialApp.router；`AppDialog` 封装 `SuperOverlay.dialog`、`SuperOverlay.popup` 的有用所有权约定。未引入第二套 overlay。
 
-### 2.3 Domain 层
-- **职责**：UseCase、Entity、Repository 接口、Failure 契约。
-- **可 import**：`core/result/**`、`core/error/failure.dart`、`meta`。
-- **不可 import**：`dio` / `retrofit` / `hive_ce` / `AppException`（架构测试强制）。
+## 扩展规则
 
-### 2.4 Presentation 层
-- **职责**：Page、Widget、ViewModel（Riverpod Notifier）、State。
-- **可 import**：`flutter`、`flutter_riverpod`、`auto_route`、自身 `application/**`、自身 domain/entity/usecase 类型。
-- **不可 import**：本 feature 的 `data/**`、domain repository 接口、其他 feature 的 presentation、`AppException`。
+新增简单页面可以只有 Page+Notifier。需要后端替换或 DTO 转换时使用 Repository。协调多个 Repository、有可复用业务决策时才提取 UseCase；不为 SOLID 数量指标建空层。
 
-### 2.5 架构测试
-`test/core/architecture_test.dart` 使用 AST 级文本扫描强制以下规则：
-
-1. `lib/features/**/domain/**` 不得 import Data 层运输包（dio/hive/retrofit）。
-2. `lib/features/**/{domain,presentation}/**` 不得 import `app_exception*.dart`。
-3. `lib/core/**` 不得 import `lib/features/**`（确需例外时，在违规 import 上一行写 `// arch-exempt: <reason>`）。
-4. `features/<X>` 不得 import `features/<Y>`（同样只允许行级、带理由的 `// arch-exempt: <reason>`）。
-5. `ApiClient` datasource adapter 不得 import 具体 Dio provider。
-6. Repository / application service 不得 import `dio_ext.dart` 或调用 `.asApi()`。
-7. `features/**/presentation/**` 默认不得 import 本 feature 的 `data/**` 或 `domain/repositories/**`。
-
-`// fast-track` 只保留给明确的小实验页面，不作为核心示例默认写法。
-
-**当前豁免**：
-- `features/home/presentation/pages/profile_page.dart` → `features/auth/.../auth_notifier.dart`（登出能力）。
-- `features/splash/presentation/pages/splash_page.dart` → `features/auth/.../auth_notifier.dart`（登录态跳转）。
-
-`core/network` 不再 import auth data。Token 刷新通过 `core/auth/AuthTokenRefresher` 端口注入。
-
-## 3. 错误模型（路径 3：双层分离）
-
-```
- Remote/Retrofit/ApiClient  Repository              ViewModel/UI
-   ┌──────────┐   catch    ┌─────────────┐   return  ┌──────────┐
-   │DioError  │──────────▶│AppException │──────────▶│ Failure  │
-   └──────────┘  mapper   └─────────────┘  .from()   └──────────┘
-                                                         │
-                                                   FailureCode.*
-                                                         │
-                                               i18n: t.errors.<code>
-```
-
-### 3.1 AppException（Data 层内部）
-`lib/core/error/app_exception.dart`：`sealed class AppException`，具备 7 个子类（Network / Timeout / BadResponse / Auth / Validation / Cancelled / Unknown）。
-
-### 3.2 AppExceptionMapper
-`lib/core/error/app_exception_mapper.dart`：将 `DioException` 转为对应 `AppException` 子类；抽取响应体里的 `message`/`msg`/`error` 作为 `detail`。
-
-### 3.3 Failure（Domain/Presentation）
-`lib/core/error/failure.dart`：单一值类 `Failure(code, cause?, stackTrace?, detail?)`。`FailureCode` 为枚举：network / timeout / badResponse / auth / validation / cancelled / unknown。
-
-### 3.4 转换时机
-Repository 实现里：
-
-```dart
-try {
-  final dto = await _remote.xxx(body);   // DataSource adapter 保证失败时抛 AppException
-  return Result.success(dto.toEntity());
-} on AppException catch (e) {
-  return Result.failure(Failure.fromException(e));
-}
-```
-
-Retrofit adapter 内部使用 `Future<T>.asApi()` 解封或转换 Dio 错误；`ApiClient` adapter 直接从 `ApiClient.send(...)` 接收解码结果或 `AppException`。Repository 只处理纯 data source 接口，不 import Dio/Retrofit。
-
-### 3.5 UI 层取文案
-`context.failureMessage(failure)` 返回本地化文案：
-- 先尝试 `badResponse`/`validation` 的 `detail`（服务端 / 校验器提供的具体文案）。
-- 否则取 `t.errors.<code>`（i18n 兜底）。
-
-## 4. Provider 拓扑
-
-核心 Provider 都标注 `@Riverpod(keepAlive: true)`，在 `bootstrap` 的 `ProviderScope.overrides` 里注入基建。
-
-| Provider | 作用 | 注入方式 |
-|----------|------|----------|
-| `appEnvProvider` | 运行时 flavor 配置 | bootstrap override |
-| `appLoggerProvider` | `AppLog` 日志端口 | 默认 Talker adapter，bootstrap 可 override |
-| `devLogViewerProvider` | dev 日志面板入口 | 仅在 logger 是 Talker adapter 时可用 |
-| `kvStorageProvider` | `KvStorage` 端口 | bootstrap 通过 `StorageInitializer` 初始化后 override |
-| `dioProvider` / `authRefreshDioProvider` | 业务 Dio + 刷新专用 Dio | 依赖 env/logger/storage |
-| `apiClientProvider` | `ApiClient` 网络端口 | 默认 `DioApiClient` adapter |
-| `authTokenRefresherProvider` | Token 刷新端口 | 默认 noop，bootstrap override 为 auth 实现 |
-| `localeProvider` | slang locale state | 启动时从 storage 恢复 |
-| `themeProvider` / `themeSeedColorProvider` | 主题 state | storage 持久化 |
-
-架构选择：业务代码不直接读取静态 Singleton。`AppEnv`、日志、存储、网络和认证刷新都通过 Provider 组合；即使某个 adapter 内部有实例缓存，也只在 adapter 边界内使用，使测试可精准 override。
-
-### 4.1 全局 UI 反馈
-
-应用根状态在 `initState` 创建一个稳定的 `SuperOverlayIntegration`，把同一实例
-的 `builder` 与 `observer` 分别交给 `MaterialApp.router` 和 AutoRoute 根
-Navigator，并在 `dispose` 释放。业务层不直接 import `super_overlay`；toast /
-error / loading / confirm dialog / popup window 统一走
-`lib/shared/dialogs/app_dialog.dart` 的 `AppDialog` 门面。
-
-约束：
-- feature presentation 只能调用 `AppDialog` 门面展示全局反馈。
-- `AppDialog` 使用 `SuperOverlay.toast`、`SuperOverlay.loading`、
-  `SuperOverlay.dialog`、`SuperOverlay.popup` 与 `SuperOverlay.close` 命令服务。
-- loading 只通过 loading service 关闭，避免误关其他 overlay。
-- 自定义 dialog 通过 `AppDialog.showCustom<T>` 保存并关闭自己的 typed
-  `OverlayHandle<T>`，不发全局关闭命令；confirm 与 Profile 颜色选择器均复用该入口。
-- popup 用业务 tag + `OverlayStrategy.replaceExisting` 去重，关闭时只匹配 popup
-  surface 与对应 tag，避免影响 confirm dialog。
-- `features/showcase` 只用于 dev 环境下展示模板能力，不进入默认首页 Tab；
-  派生业务项目可删除该 feature 与对应路由入口，不影响核心模板。
-
-### 4.2 默认完整纵向切片：Feedback Center
-
-`features/feedback` 是默认启用、可直接保留的产品功能，也是模板的 canonical
-architecture example：
-
-```text
-Page -> Riverpod ViewModel -> UseCase -> Repository contract
-     -> Repository implementation -> RemoteDataSource -> Retrofit/Dio
-```
-
-dev 与 prod 使用同一条链路。dev 只在 `MockApiInterceptor` transport 边界提供
-确定性 `/feedback/*` 响应；prod 强制使用真实 API。提交确认、全局 loading 与
-结果 toast 只通过 `AppDialog`，初始加载、空态、错误态与重试由页面 widget 持有。
-FAQ 与历史请求分别保存错误来源，并对竞态、autoDispose 与本地新工单合并做保护。
-
-## 5. 路由守卫
-
-`lib/app/app_router.dart` 中的 `AuthGuard` / `GuestGuard`：
-- `AuthListenable` 监听 `authProvider`，并通过 `reevaluateListenable` 在登录态变化时重评估路由。
-- 未登录访问受保护页面 → 使用 replace 语义重定向到 `LoginRoute`；已登录访问登录页 → 重定向到 `HomeRoute`，避免残留可返回的认证页面。
-- Feedback center、提交与详情均为受保护路由；Profile 在所有 flavor 显示入口。
-- Showcase 仅在 dev 路由表注册，prod 不暴露该页面。
-- 默认顶层导航只有 Home 与 Profile；FAQ 搜索不占用全局 Tab。
-
-## 6. 全局错误捕获
-
-`lib/app/bootstrap.dart`：
-
-```dart
-await runZonedGuarded<Future<void>>(
-  () async {
-    ScreenSizeWidgetsFlutterBinding.ensureInitialized(
-      appScreenSizeAdapterConfig,
-    );
-    FlutterError.onError = (d) => logger.handle(d.exception, d.stack, 'FlutterError');
-    PlatformDispatcher.instance.onError = (e, s) { logger.handle(e, s, 'PlatformDispatcher'); return true; };
-    ...
-    runApp(ProviderScope(overrides: [...], observers: const [AppProviderObserver()], child: const App()));
-  },
-  (e, s) => logger.handle(e, s, 'ZoneUncaught'),
-);
-```
-
-`appScreenSizeAdapterConfig` 使用 `Size(360, 690)`、`ScaleAxis.width`，并关闭
-桌面缩放。自定义 binding 必须早于存储、插件和 `runApp` 初始化；应用继续使用
-普通 Flutter 数值，不引入历史 `.dp` / `.sp` 扩展。当前模板只使用稳定的单视图
-`runApp` 路径，不接入实验性的 secondary-view registry。
-
-覆盖：UI 构建错误、平台异常、Zone 未捕获 Future、Provider 失败（`AppProviderObserver.providerDidFail`）。
-
-## 7. 环境注入
-
-- `env/{dev,prod}.example.json` 为模板。复制为 `env/{dev,prod}.json`（已 gitignore）后填真实值。
-- `tool/run_dev.sh`/`tool/run_prod.sh` 自动带上 `--dart-define-from-file`。
-- `AppEnv.fromFlavor` 使用 `String.fromEnvironment` / `bool.fromEnvironment` + `bool.hasEnvironment` 作为回退优先级：`--dart-define` > flavor 默认值。
-
-## 8. 新增 Feature 的 checklist
-
-见 [TEMPLATE_GUIDE.md](./TEMPLATE_GUIDE.md)。
+后端替换落在 Data 和 application Provider。Theme、Locale、业务 Entity/页面尽量不变。100 页时按 Feature 维护路由列表，再在 AppRouter 汇总；不提前引入路由注册框架。详细新增流程见 TEMPLATE_GUIDE.md。
