@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_arms/app/app.dart';
 import 'package:flutter_arms/app/app_env.dart';
@@ -63,16 +65,63 @@ void main() {
     await SuperOverlay.close<void>(target: OverlayCloseTarget.allToasts);
     await tester.pumpAndSettle();
 
-    AppDialog.showLoading(msg: 'Working...');
+    final loading = AppDialog.showLoading(msg: 'Working...');
     await tester.pump();
 
     expect(find.text('Working...'), findsOneWidget);
 
-    AppDialog.hideLoading();
+    unawaited(loading.close());
     await tester.pumpAndSettle();
 
     expect(find.text('Working...'), findsNothing);
   });
+
+  testWidgets('an old loading handle cannot close a newer task', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const SuperOverlayTestApp(home: Scaffold()));
+    final first = AppDialog.showLoading(msg: 'Task A');
+    await tester.pump(const Duration(milliseconds: 400));
+    final second = AppDialog.showLoading(msg: 'Task B');
+    await tester.pump(const Duration(milliseconds: 400));
+    unawaited(first.close());
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Task B'), findsOneWidget);
+    unawaited(second.close());
+    await tester.pumpAndSettle();
+    expect(find.text('Task B'), findsNothing);
+  });
+
+  for (final scale in [1.6, 2.0]) {
+    testWidgets(
+      'confirm actions remain usable at 360px and text scale $scale',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(const SuperOverlayTestApp(home: Scaffold()));
+        final result = AppDialog.showConfirm(
+          title: t.feedback.confirmTitle,
+          message: t.feedback.confirmMessage,
+          confirmText: t.feedback.confirmAction,
+          cancelText: t.feedback.cancelAction,
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final confirm = find.widgetWithText(
+          FilledButton,
+          t.feedback.confirmAction,
+        );
+        expect(confirm.hitTestable(), findsOneWidget);
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+        expect(await result, isTrue);
+      },
+    );
+  }
 
   testWidgets('AppDialog shows confirm dialog and returns the result', (
     tester,

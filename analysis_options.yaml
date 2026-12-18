@@ -7,6 +7,8 @@ analyzer:
     - "**/*.gr.dart"
     - "lib/i18n/strings*.g.dart"
     - build/**
+    # Standalone app: its own dependency graph, analysis and CI job.
+    - example/**
     - android/**
     - ios/**
     - web/**

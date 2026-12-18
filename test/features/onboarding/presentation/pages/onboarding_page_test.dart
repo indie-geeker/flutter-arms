@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_arms/app/app_router.dart';
@@ -6,6 +8,7 @@ import 'package:flutter_arms/i18n/strings.g.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:super_overlay/super_overlay.dart';
 
 class _MockKvStorage extends Mock implements KvStorage {}
 
@@ -31,17 +34,23 @@ void main() {
     WidgetTester tester, {
     bool disableAnimations = false,
   }) async {
+    final overlay = SuperOverlay.integration();
+    final router = _TestRouter();
+    addTearDown(overlay.dispose);
+    addTearDown(router.dispose);
     await tester.pumpWidget(
       TranslationProvider(
         child: ProviderScope(
           overrides: [kvStorageProvider.overrideWithValue(mockKvStorage)],
           child: MaterialApp.router(
-            routerConfig: _TestRouter().config(),
+            routerConfig: router.config(
+              navigatorObservers: () => [overlay.observer],
+            ),
             builder: (context, child) => MediaQuery(
               data: MediaQuery.of(context).copyWith(
                 disableAnimations: disableAnimations,
               ),
-              child: child!,
+              child: overlay.builder(context, child),
             ),
           ),
         ),
@@ -50,6 +59,45 @@ void main() {
 
     await tester.pumpAndSettle();
   }
+
+  testWidgets('completion ignores repeated taps while storage is pending', (
+    tester,
+  ) async {
+    final write = Completer<void>();
+    when(() => mockKvStorage.markOnboardingDone())
+        .thenAnswer((_) => write.future);
+    await pumpOnboarding(tester);
+    await tester.tap(find.text('Skip'));
+    await tester.tap(find.text('Skip'));
+    await tester.pump();
+    verify(() => mockKvStorage.markOnboardingDone()).called(1);
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Skip'))
+          .onPressed,
+      isNull,
+    );
+    write.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome back'), findsOneWidget);
+  });
+
+  testWidgets('failed completion stays on onboarding and can retry', (
+    tester,
+  ) async {
+    when(() => mockKvStorage.markOnboardingDone())
+        .thenThrow(StateError('write failed'));
+    await pumpOnboarding(tester);
+    await tester.tap(find.text('Skip'));
+    await tester.pump();
+    expect(find.text('Welcome back'), findsNothing);
+    expect(find.text(t.errors.unknown), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    when(() => mockKvStorage.markOnboardingDone()).thenAnswer((_) async {});
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome back'), findsOneWidget);
+  });
 
   testWidgets('reduced motion advances immediately without dot animation', (
     tester,

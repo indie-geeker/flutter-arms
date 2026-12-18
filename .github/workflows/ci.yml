@@ -94,6 +94,25 @@ jobs:
             .artifacts/template-verification/report.txt
           if-no-files-found: ignore
 
+  example:
+    name: Published library examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: example
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: .fvmrc
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --fatal-infos
+      - run: flutter test --reporter expanded
+      - run: flutter test --platform chrome test/web_example_test.dart
+      - run: flutter build web
+
   macos-compile:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest

@@ -61,13 +61,13 @@ class _ShowcasePageState extends State<ShowcasePage> {
     }
 
     setState(() => _isRequesting = true);
-    AppDialog.showLoading(msg: 'Requesting /api/showcase');
+    final loading = AppDialog.showLoading(msg: 'Requesting /api/showcase');
 
     late final Result<List<_ShowcaseMetric>> result;
     try {
       result = await _client.fetchShowcaseData(shouldFail: shouldFail);
     } finally {
-      AppDialog.hideLoading();
+      await loading.close();
     }
     if (!mounted) {
       return;
@@ -99,11 +99,11 @@ class _ShowcasePageState extends State<ShowcasePage> {
       return;
     }
 
-    AppDialog.showLoading(msg: 'Submitting /api/showcase');
+    final loading = AppDialog.showLoading(msg: 'Submitting /api/showcase');
     try {
       await _client.submitAction();
     } finally {
-      AppDialog.hideLoading();
+      await loading.close();
     }
     if (!mounted) {
       return;

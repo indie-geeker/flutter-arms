@@ -27,15 +27,9 @@ class AppDialog {
     SuperOverlay.toast(message);
   }
 
-  /// 展示全局 Loading。
-  static void showLoading({String? msg}) {
-    SuperOverlay.loading.show(message: msg ?? t.common.loading);
-  }
-
-  /// 隐藏全局 Loading。
-  static void hideLoading() {
-    unawaited(SuperOverlay.loading.close());
-  }
+  /// 展示 Loading；调用方在 finally 中关闭自己的 handle。
+  static OverlayHandle<void> showLoading({String? msg}) =>
+      SuperOverlay.loading.show(message: msg ?? t.common.loading);
 
   /// 展示确认弹窗。
   static Future<bool> showConfirm({
@@ -69,9 +63,8 @@ class AppDialog {
     bool dismissOnMaskTap = true,
     BuildContext? bindToWidget,
   }) {
-    late final OverlayHandle<T> handle;
-    handle = SuperOverlay.dialog.show<T>(
-      builder: (context) => builder(context, handle.close),
+    final handle = SuperOverlay.dialog.show<T>(
+      builder: (context, handle) => builder(context, handle.close),
       options: OverlayDialogOptions(
         tag: tag,
         strategy: tag == null
@@ -93,7 +86,7 @@ class AppDialog {
   }) {
     SuperOverlay.popup.show<void>(
       targetContext: targetContext,
-      builder: builder,
+      builder: (context, handle) => builder(context),
       options: OverlayPopupOptions(
         tag: tag,
         strategy: OverlayStrategy.replaceExisting,
@@ -135,61 +128,28 @@ class _ConfirmDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    return Dialog(
+    return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.help_outline,
-                    color: colorScheme.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                message,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () {
-                      unawaited(onDecision(confirmed: false));
-                    },
-                    child: Text(cancelText),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: () {
-                      unawaited(onDecision(confirmed: true));
-                    },
-                    child: Text(confirmText),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+      constraints: const BoxConstraints(maxWidth: 360),
+      scrollable: true,
+      title: Row(
+        children: [
+          Icon(Icons.help_outline, color: colorScheme.primary),
+          const SizedBox(width: 8),
+          Expanded(child: Text(title)),
+        ],
       ),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => unawaited(onDecision(confirmed: false)),
+          child: Text(cancelText),
+        ),
+        FilledButton(
+          onPressed: () => unawaited(onDecision(confirmed: true)),
+          child: Text(confirmText),
+        ),
+      ],
     );
   }
 }

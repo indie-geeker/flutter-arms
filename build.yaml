@@ -1,0 +1,6 @@
+targets:
+  $default:
+    sources:
+      exclude:
+        # This app has its own pubspec; do not traverse its generated plugin trees.
+        - example/**

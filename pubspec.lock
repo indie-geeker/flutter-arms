@@ -1005,10 +1005,10 @@ packages:
     dependency: "direct main"
     description:
       name: super_overlay
-      sha256: "16feb37ab45127df130bf4fedb0fde68556e5ba8599351ae615a0eb9bfc9d0b4"
+      sha256: "9c85956e1a1619403d920c3f85cefeb1fe9bd76a7f9313cc82fabc55441e2c9e"
       url: "https://pub.dev"
     source: hosted
-    version: "0.3.1"
+    version: "0.4.0"
   sync_http:
     dependency: transitive
     description:

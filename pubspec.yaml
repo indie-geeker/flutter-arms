@@ -28,7 +28,7 @@ dependencies:
   riverpod_annotation: ^4.0.7
   slang: ^4.19.1
   slang_flutter: ^4.19.0
-  super_overlay: ^0.3.1
+  super_overlay: ^0.4.0
   talker: ^5.1.20
   talker_flutter: ^5.1.20
 

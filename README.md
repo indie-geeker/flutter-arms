@@ -64,6 +64,8 @@ bash tool/test.sh
 
 布局使用 Flutter 原生逻辑像素；Login/Onboarding 限宽，Profile/Feedback 保持原有内容宽度。固定稿缩放见 [可选方案](docs/recipes/screen-scaling.md)。`super_overlay` 保留统一弹窗与路由清理。
 
+三个已发布库的独立演示在 [example/](example/)：更新检查/进度/取消/重试、可选屏幕缩放、toast/loading/dialog/popup。运行与接入说明见 [依赖库示例](docs/recipes/library-examples.md)。示例独立解析依赖，主应用继续使用现有日志、安全存储和原生布局。
+
 ## 发布与复用
 
 ```bash

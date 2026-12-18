@@ -32,6 +32,12 @@
 
 App 使用 `WidgetsFlutterBinding`、Flutter 原生逻辑像素和局部内容限宽。SuperOverlayIntegration 连接 MaterialApp.router；`AppDialog` 封装 `SuperOverlay.dialog`、`SuperOverlay.popup` 的有用所有权约定。未引入第二套 overlay。
 
+`AppDialog.showLoading` 返回所属 handle；调用方在 finally 中关闭该 handle，不按全局当前 Loading 关闭。Overlay 0.4 的内容 builder 直接接收自己的 typed handle。确认框使用可滚动内容与可换行 actions，保留系统文字缩放。
+
+`example/` 是独立运行的依赖库演示应用，不参与业务分层或主应用启动。它独立锁定 updater、屏幕适配和 overlay；避免 updater 3.2 的 package_info_plus 8 / win32 5 约束使主应用的日志或 Windows 安全存储降级。主应用保持单 package、原生逻辑像素；固定稿缩放由示例显式开启。
+
+主应用的 analyzer 与 build_runner 排除 `example/**`；示例由独立 CI 检查。避免代码生成器遍历其临时插件源码与另一份依赖图。
+
 ## 扩展规则
 
 新增简单页面可以只有 Page+Notifier。需要后端替换或 DTO 转换时使用 Repository。协调多个 Repository、有可复用业务决策时才提取 UseCase；不为 SOLID 数量指标建空层。

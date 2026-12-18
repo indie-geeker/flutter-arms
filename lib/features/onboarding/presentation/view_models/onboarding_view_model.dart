@@ -21,6 +21,7 @@ class OnboardingViewModel extends _$OnboardingViewModel {
   /// 完成引导。
   Future<void> complete() async {
     await ref.read(kvStorageProvider).markOnboardingDone();
+    if (!ref.mounted) return;
     state = state.copyWith(isCompleted: true);
   }
 }

@@ -1,8 +1,12 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_arms/app/app_router.dart';
+import 'package:flutter_arms/core/error/failure.dart';
+import 'package:flutter_arms/core/error/failure_code.dart';
+import 'package:flutter_arms/core/extensions/build_context_ext.dart';
 import 'package:flutter_arms/features/onboarding/presentation/view_models/onboarding_view_model.dart';
 import 'package:flutter_arms/i18n/strings.g.dart';
+import 'package:flutter_arms/shared/dialogs/app_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// 首次引导页。
@@ -17,6 +21,7 @@ class OnboardingPage extends ConsumerStatefulWidget {
 
 class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   late final PageController _pageController;
+  bool _completing = false;
 
   @override
   void initState() {
@@ -32,12 +37,20 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   }
 
   Future<void> _completeAndNavigate() async {
-    final notifier = ref.read(onboardingViewModelProvider.notifier);
-    await notifier.complete();
-    if (!mounted) {
+    if (_completing) return;
+    setState(() => _completing = true);
+    try {
+      await ref.read(onboardingViewModelProvider.notifier).complete();
+    } on Object {
+      if (mounted) {
+        setState(() => _completing = false);
+        AppDialog.showError(
+          context.failureMessage(const Failure(code: FailureCode.unknown)),
+        );
+      }
       return;
     }
-
+    if (!mounted) return;
     await context.router.replace(const LoginRoute());
   }
 
@@ -74,7 +87,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
-                      onPressed: _completeAndNavigate,
+                      onPressed: _completing ? null : _completeAndNavigate,
                       child: Text(t.onboarding.skip),
                     ),
                   ),
@@ -116,7 +129,9 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                   ),
                   const SizedBox(height: 24),
                   FilledButton(
-                    onPressed: isLastPage
+                    onPressed: _completing
+                        ? null
+                        : isLastPage
                         ? _completeAndNavigate
                         : () => _goToNextPage(state.pageIndex),
                     child: Text(

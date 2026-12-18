@@ -188,14 +188,14 @@ class _SubmitFeedbackPageState extends ConsumerState<SubmitFeedbackPage> {
       return;
     }
 
-    AppDialog.showLoading(msg: strings.submitting);
+    final loading = AppDialog.showLoading(msg: strings.submitting);
     late final Result<FeedbackTicket> result;
     try {
       result =
           await (widget.submitOverride?.call() ??
               ref.read(submitFeedbackViewModelProvider.notifier).submit());
     } finally {
-      AppDialog.hideLoading();
+      await loading.close();
     }
 
     if (!mounted) {
